@@ -1,0 +1,1 @@
+import{_ as e}from"./_plugin-vue_export-helper-c27b6911.js";import{o,g as r}from"./app-ca0805be.js";/* empty css            */const t={};function c(n,s){return o(),r("h1",null,"SINIESTROS")}const m=e(t,[["render",c]]);export{m as default};

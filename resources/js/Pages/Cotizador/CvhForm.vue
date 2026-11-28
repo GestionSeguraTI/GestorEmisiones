@@ -1,0 +1,1600 @@
+<script setup>
+import { computed, nextTick, onMounted, reactive, ref, watch } from 'vue';
+
+import { Head, Link, router, useForm, usePage } from '@inertiajs/vue3';
+import axios from 'axios';
+
+import CreditForm from '@/Components/Cotizador/CreditForm.vue';
+import QuotationSummary from '@/Components/Cotizador/QuotationSummary.vue';
+import BeneficiariesSection from '@/Components/Cotizador/BeneficiariesSection.vue';
+import InsurabilitySection from '@/Components/Cotizador/InsurabilitySection.vue';
+import ProductPlansSection from '@/Components/Cotizador/ProductPlansSection.vue';
+import DocumentTable from '@/Components/Attachments/DocumentTable.vue';
+import AttachmentPreviewModal from '@/Components/Attachments/AttachmentPreviewModal.vue';
+import PersonForm from '@/Components/Person/PersonForm.vue';
+import VehicleForm from '@/Components/Vehicles/VehicleForm.vue';
+import AuthenticatedLayout from '@/Layouts/AfsAuthenticatedLayout.vue';
+
+const props = defineProps({
+  connection: {
+    type: String,
+    default: 'afs',
+  },
+  product: {
+    type: Object,
+    required: true,
+  },
+  formConfiguration: {
+    type: Object,
+    required: true,
+  },
+  quotation: {
+    type: Object,
+    default: null,
+  },
+  personConfigurations: {
+    type: Object,
+    required: true,
+  },
+  vehicleConfiguration: {
+    type: Object,
+    required: true,
+  },
+  creditConfiguration: {
+    type: Object,
+    required: true,
+  },
+  beneficiaryConfiguration: {
+    type: Object,
+    default: () => ({ maxCount: 5, kinships: [] }),
+  },
+  planConfiguration: {
+    type: Object,
+    default: () => ({ plans: [], coverages: [] }),
+  },
+  catalogs: {
+    type: Object,
+    required: true,
+  },
+  documentConfiguration: {
+    type: Object,
+    default: () => ({ types: {}, required: [], optional: [] }),
+  },
+  generatedDocuments: {
+    type: Array,
+    default: () => [],
+  },
+  lifecycleConfiguration: {
+    type: Object,
+    default: () => ({ read_only_statuses: [] }),
+  },
+});
+
+const page = usePage();
+
+const cotizadorRoute = (name, parameters = []) => route(name, parameters);
+
+const clientFields = [
+  'id',
+  'identification_type_id',
+  'identification',
+  'first_name',
+  'middle_name',
+  'first_surname',
+  'second_surname',
+  'email',
+  'phone',
+  'birth_date',
+  'gender_id',
+  'marital_status_id',
+  'occupation_id',
+  'income',
+  'residence_phone',
+  'residence_address',
+  'office_phone',
+  'office_address',
+  'residence_province_id',
+  'residence_city_id',
+  'nationality',
+  'birth_country_id',
+  'birth_province_id',
+  'birth_city_id',
+];
+
+const emptyClient = () =>
+  clientFields.reduce((client, field) => {
+    client[field] = null;
+    return client;
+  }, {});
+
+const cloneClient = (client) => ({
+  ...emptyClient(),
+  ...(client ?? {}),
+});
+
+const emptyVehicle = () => ({
+  brand_id: null,
+  model_id: null,
+  province_id: null,
+  city_id: null,
+  chassis: null,
+  cpn_ramv: null,
+  engine: null,
+  plate: null,
+  year: null,
+  commercial_value: null,
+  color_id: null,
+  vehicle_type_id: null,
+  vehicle_use_id: null,
+  is_new: true,
+  requires_device: false,
+  reference: null,
+  accessories: [],
+});
+
+const cloneVehicle = (vehicle) => ({
+  ...emptyVehicle(),
+  ...(vehicle ?? {}),
+  accessories: (vehicle?.accessories ?? []).map((accessory) => ({ ...accessory })),
+});
+
+const emptyCredit = () => ({
+  insurance_type_id: null,
+  plan_id: null,
+  credit_term_years: null,
+  requires_inspection: false,
+  province_id: null,
+  city_id: null,
+  includes_insurance: false,
+  includes_loss_of_profit: false,
+  credit_date: null,
+  first_payment_date: null,
+  credit_end_date: null,
+  concessionaire_id: null,
+  operation_number: null,
+});
+
+const cloneCredit = (credit) => ({
+  ...emptyCredit(),
+  ...(credit ?? {}),
+});
+
+const payerIsOwner = computed(() =>
+  props.quotation ? Number(props.quotation.owner_id) === Number(props.quotation.payer_id) : true
+);
+
+const initialAgencyId = props.quotation
+  ? props.quotation.agency_id ?? null
+  : props.connection === 'afs'
+    ? props.catalogs.agencies?.[0]?.id ?? null
+    : null;
+
+const form = useForm({
+  agency_id: initialAgencyId,
+  payment_method_id: props.quotation?.payment_method_id ?? null,
+  payment_account_type: props.quotation?.payment_account_type ?? null,
+  payment_account_number: props.quotation?.payment_account_number ?? '',
+  owner: cloneClient(props.quotation?.owner),
+  payer_is_owner: payerIsOwner.value,
+  replace_existing: false,
+  payer: cloneClient(payerIsOwner.value ? props.quotation?.owner : props.quotation?.payer),
+  beneficiaries: (props.quotation?.beneficiaries ?? []).map((beneficiary) => ({
+    ...beneficiary,
+    client: cloneClient(beneficiary.client),
+  })),
+  insurability: {
+    has_conditions: Boolean(props.quotation?.has_insurability_conditions),
+    details: (props.quotation?.insurability_details ?? []).map((detail) => ({
+      condition_description: detail.condition_description ?? '',
+      doctor_name: detail.doctor_name ?? '',
+      diagnosis_date: typeof detail.diagnosis_date === 'string'
+        ? detail.diagnosis_date.slice(0, 10)
+        : '',
+    })),
+  },
+});
+
+const planForm = useForm({
+  plan_id: props.quotation?.plan_id ?? null,
+});
+
+watch(
+  () => [props.connection, props.quotation?.id],
+  ([connection, quotationId]) => {
+    form.agency_id = quotationId
+      ? props.quotation?.agency_id ?? null
+      : connection === 'afs'
+        ? props.catalogs.agencies?.[0]?.id ?? null
+        : null;
+  }
+);
+
+watch(() => planForm.plan_id, (planId) => {
+  if (planId) planForm.clearErrors('plan_id');
+});
+
+const vehicleForm = useForm({
+  ...cloneVehicle(props.quotation?.vehicle),
+  credit: cloneCredit(props.quotation?.credit),
+});
+
+const siseForm = useForm({
+  attachments: {},
+});
+
+const attachmentFiles = ref({});
+const requiredAttachmentsComplete = ref(false);
+const attachmentPreviewOpen = ref(false);
+const attachmentPreviewFiles = ref([]);
+const attachmentPreviewIndex = ref(0);
+const generatingDocumentKey = ref(null);
+const documentGenerationError = ref(null);
+
+function openAttachmentPreview(files, index = 0) {
+  attachmentPreviewFiles.value = files;
+  attachmentPreviewIndex.value = index;
+  attachmentPreviewOpen.value = true;
+}
+
+const localCatalogs = reactive({
+  ...props.catalogs,
+  cities: [...(props.catalogs.cities ?? [])],
+  vehicleModels: [...(props.catalogs.vehicleModels ?? [])],
+  vehicleCities: [...(props.catalogs.vehicleCities ?? [])],
+  creditCities: [...(props.catalogs.creditCities ?? [])],
+  insuranceTypes: [...(props.catalogs.insuranceTypes ?? [])],
+});
+
+const requiresAccountDetails = computed(() =>
+  props.connection === 'afs'
+  && localCatalogs.paymentMethods.some((method) =>
+    Number(method.id) === Number(form.payment_method_id) && method.slug === 'pago-a-cuentas'
+  )
+);
+
+const selectedPayerIdentification = computed(() =>
+  form.payer_is_owner ? form.owner.identification : form.payer.identification
+);
+
+watch(selectedPayerIdentification, (identification, previousIdentification) => {
+  if (previousIdentification && identification !== previousIdentification) {
+    form.payment_account_number = '';
+  }
+});
+
+watch(requiresAccountDetails, (required) => {
+  if (required) {
+    form.payment_account_type = 'AHO';
+    return;
+  }
+  form.payment_account_type = null;
+  form.payment_account_number = '';
+}, { immediate: true });
+
+const loadingVehicleModels = ref(false);
+const loadingVehicleCities = ref(false);
+const loadingCreditCities = ref(false);
+
+const lookupStates = reactive({
+  owner: { status: null, message: null },
+  payer: { status: null, message: null },
+});
+
+const duplicateConflict = ref(null);
+const chassisConflict = ref(null);
+const chassisChecking = ref(false);
+let chassisCheckTimer;
+let chassisCheckSequence = 0;
+
+const tabs = computed(() => props.formConfiguration.tabs ?? []);
+const activeTab = ref(tabs.value[0]?.key ?? null);
+const tabNavigation = ref(null);
+const activeTabConfiguration = computed(() =>
+  tabs.value.find((tab) => tab.key === activeTab.value)
+);
+const canActivatePreviousTab = computed(
+  () => tabs.value.findIndex((tab) => tab.key === activeTab.value) > 0
+);
+const sectionEnabled = (tabKey, sectionKey) =>
+  tabs.value.find((tab) => tab.key === tabKey)?.sections?.includes(sectionKey) ?? false;
+const configuredSections = computed(() =>
+  new Set(tabs.value.flatMap((tab) => tab.sections ?? []))
+);
+const sectionConfigured = (sectionKey) => configuredSections.value.has(sectionKey);
+const amortizationEnabled = computed(() => sectionConfigured('amortization'));
+const activateTab = async (tabKey) => {
+  if (activeTab.value === tabKey) return;
+
+  activeTab.value = tabKey;
+  await nextTick();
+  tabNavigation.value?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+};
+const activatePreviousTab = () => {
+  const currentIndex = tabs.value.findIndex((tab) => tab.key === activeTab.value);
+
+  if (currentIndex > 0) {
+    activateTab(tabs.value[currentIndex - 1].key);
+  }
+};
+const activateNextTab = () => {
+  const currentIndex = tabs.value.findIndex((tab) => tab.key === activeTab.value);
+  const nextTab = tabs.value[currentIndex + 1];
+
+  if (nextTab && canOpenTab(nextTab.key)) {
+    activateTab(nextTab.key);
+  }
+};
+const quotationSaved = computed(() => Boolean(props.quotation?.id));
+const vehicleSaved = computed(() => Boolean(props.quotation?.vehicle?.id));
+const isReadOnly = computed(() =>
+  (props.lifecycleConfiguration.read_only_statuses ?? []).includes(props.quotation?.status?.slug)
+);
+const documentGenerationDisabled = computed(() =>
+  !props.quotation?.id ||
+  !props.quotation?.plan_id ||
+  Number(planForm.plan_id) !== Number(props.quotation?.plan_id) ||
+  form.isDirty ||
+  vehicleForm.isDirty ||
+  planForm.isDirty ||
+  isReadOnly.value ||
+  Boolean(generatingDocumentKey.value)
+);
+const canSendToSise = computed(() =>
+  (props.lifecycleConfiguration.sise_sendable_statuses ?? []).includes(props.quotation?.status?.slug)
+);
+const siseState = computed(
+  () =>
+    page.props.flash?.sise_result ??
+    props.quotation?.sise ?? {
+      sent: false,
+      status: 'pending',
+      message: 'La cotización todavía no ha sido integrada en SISE.',
+      results: [],
+    }
+);
+const siseStatusLabel = computed(
+  () =>
+    ({
+      success: 'Enviado',
+      partial: 'Parcial',
+      error: 'Error',
+      processing: 'Procesando',
+      pending: 'Pendiente',
+    })[siseState.value.status] ?? 'Pendiente'
+);
+
+const siseResultSucceeded = (result) =>
+  result?.estado === true ||
+  result?.estado === 1 ||
+  result?.estado === '1' ||
+  result?.estado === 'true';
+
+const canOpenTab = (tabKey) => {
+  const requirement = tabs.value.find((tab) => tab.key === tabKey)?.requires;
+
+  if (!requirement) return true;
+  if (requirement === 'quotation') return quotationSaved.value;
+  if (requirement === 'vehicle') return vehicleSaved.value;
+  if (requirement === 'plan') return Boolean(props.quotation?.plan_id);
+
+  return false;
+};
+
+const setLookupState = (scope, status, message) => {
+  lookupStates[scope] = { status, message };
+};
+
+const applyClient = (scope, client) => {
+  form[scope] = cloneClient(client);
+};
+
+const lookupClient = async (scope) => {
+  const identification = form[scope]?.identification;
+  const identificationTypeId = form[scope]?.identification_type_id;
+
+  if (!identification) return;
+
+  applyClient(scope, {
+    ...emptyClient(),
+    identification,
+    identification_type_id: identificationTypeId,
+  });
+  setLookupState(scope, 'loading', 'Consultando cliente...');
+
+  try {
+    const lookupUrl = route('cotizadores.credivehiculos.clients.lookup', identification);
+    const query = new URLSearchParams({
+      product_identifier: props.product.identifier,
+    });
+
+    if (props.quotation?.id) {
+      query.set('quotation_id', props.quotation.id);
+    }
+
+    const response = await axios.get(lookupUrl + '?' + query.toString());
+
+    if (scope === 'owner') {
+      form.replace_existing = false;
+      duplicateConflict.value = response.data.conflict?.status !== 'none'
+        ? { ...response.data.conflict, kind: 'owner' }
+        : null;
+    }
+
+    if (response.data.found) {
+      applyClient(scope, response.data.client);
+      setLookupState(scope, 'found', 'Cliente encontrado y cargado.');
+      await loadClientDependentCities(scope);
+      return;
+    }
+
+    setLookupState(scope, 'not-found', 'Cliente no encontrado.');
+  } catch (error) {
+    applyClient(scope, {
+      ...emptyClient(),
+      identification,
+      identification_type_id: identificationTypeId,
+    });
+    setLookupState(scope, 'error', 'No se pudo consultar el cliente.');
+  }
+};
+
+const confirmNewQuotation = () => {
+  form.replace_existing = true;
+  duplicateConflict.value = null;
+};
+
+const declineNewQuotation = () => {
+  const identificationTypeId = form.owner.identification_type_id;
+  form.owner = {
+    ...emptyClient(),
+    identification_type_id: identificationTypeId,
+  };
+  form.replace_existing = false;
+  duplicateConflict.value = null;
+  setLookupState('owner', null, null);
+};
+
+const closeDuplicateConflict = () => {
+  duplicateConflict.value = null;
+};
+
+const checkChassis = (value) => {
+  clearTimeout(chassisCheckTimer);
+  const sequence = ++chassisCheckSequence;
+  const chassis = String(value ?? '').trim();
+  chassisConflict.value = null;
+  chassisChecking.value = false;
+
+  if (duplicateConflict.value?.kind === 'chassis') {
+    duplicateConflict.value = null;
+  }
+  if (!chassis) return;
+
+  chassisChecking.value = true;
+  chassisCheckTimer = setTimeout(async () => {
+    try {
+      const response = await axios.get(cotizadorRoute('cotizadores.credivehiculos.vehicles.chassis.lookup'), {
+        params: {
+          chassis,
+          ...(props.quotation?.id ? { quotation_id: props.quotation.id } : {}),
+        },
+      });
+      if (sequence !== chassisCheckSequence) return;
+
+      const conflict = response.data.conflict;
+      chassisConflict.value = conflict?.status !== 'none' ? conflict : null;
+      if (chassisConflict.value) {
+        duplicateConflict.value = { ...conflict, kind: 'chassis' };
+      }
+    } catch {
+      if (sequence === chassisCheckSequence) chassisConflict.value = null;
+    } finally {
+      if (sequence === chassisCheckSequence) chassisChecking.value = false;
+    }
+  }, 400);
+};
+
+watch(
+  () => form.owner.identification,
+  (identification, previousIdentification) => {
+    if (previousIdentification !== undefined && identification !== previousIdentification) {
+      form.replace_existing = false;
+      duplicateConflict.value = null;
+    }
+  }
+);
+
+watch(() => vehicleForm.chassis, checkChassis);
+
+const mergeCities = (cities) => {
+  const existing = new Map(localCatalogs.cities.map((city) => [Number(city.id), city]));
+
+  for (const city of cities) {
+    existing.set(Number(city.id), city);
+  }
+
+  localCatalogs.cities = Array.from(existing.values()).sort((a, b) =>
+    String(a.description).localeCompare(String(b.description))
+  );
+};
+
+const loadCities = async (provinceId) => {
+  if (!provinceId) return;
+
+  const response = await axios.get(cotizadorRoute('cotizadores.credivehiculos.catalogs.cities', provinceId));
+
+  mergeCities(response.data.data ?? []);
+};
+
+const loadClientDependentCities = async (scope) => {
+  await Promise.all([
+    loadCities(form[scope]?.birth_province_id),
+    loadCities(form[scope]?.residence_province_id),
+  ]);
+};
+
+const loadVehicleModels = async (brandId) => {
+  localCatalogs.vehicleModels = [];
+
+  if (!brandId) return;
+
+  loadingVehicleModels.value = true;
+
+  try {
+    const response = await axios.get(
+      cotizadorRoute('cotizadores.credivehiculos.catalogs.vehicle-models', brandId)
+    );
+    localCatalogs.vehicleModels = response.data.data ?? [];
+  } finally {
+    loadingVehicleModels.value = false;
+  }
+};
+
+const loadVehicleCities = async (provinceId) => {
+  localCatalogs.vehicleCities = [];
+
+  if (!provinceId) return;
+
+  loadingVehicleCities.value = true;
+
+  try {
+    const response = await axios.get(
+      cotizadorRoute('cotizadores.credivehiculos.catalogs.cities', provinceId)
+    );
+    localCatalogs.vehicleCities = response.data.data ?? [];
+  } finally {
+    loadingVehicleCities.value = false;
+  }
+};
+
+const loadCreditCities = async (provinceId) => {
+  localCatalogs.creditCities = [];
+
+  if (!provinceId) return;
+
+  loadingCreditCities.value = true;
+
+  try {
+    const response = await axios.get(
+      cotizadorRoute('cotizadores.credivehiculos.catalogs.cities', provinceId)
+    );
+    localCatalogs.creditCities = response.data.data ?? [];
+  } finally {
+    loadingCreditCities.value = false;
+  }
+};
+
+watch(
+  () => form.owner.birth_province_id,
+  (provinceId) => loadCities(provinceId)
+);
+
+watch(
+  () => form.owner.residence_province_id,
+  (provinceId) => loadCities(provinceId)
+);
+
+watch(
+  () => form.payer.birth_province_id,
+  (provinceId) => loadCities(provinceId)
+);
+
+watch(
+  () => form.payer.residence_province_id,
+  (provinceId) => loadCities(provinceId)
+);
+
+watch(
+  () => vehicleForm.brand_id,
+  (brandId, previousBrandId) => {
+    if (previousBrandId != null && Number(brandId) !== Number(previousBrandId)) {
+      vehicleForm.model_id = null;
+    }
+
+    loadVehicleModels(brandId);
+  }
+);
+
+watch(
+  () => vehicleForm.province_id,
+  (provinceId, previousProvinceId) => {
+    if (previousProvinceId != null && Number(provinceId) !== Number(previousProvinceId)) {
+      vehicleForm.city_id = null;
+    }
+
+    loadVehicleCities(provinceId);
+  }
+);
+
+watch(
+  () => vehicleForm.credit.province_id,
+  (provinceId, previousProvinceId) => {
+    if (previousProvinceId != null && Number(provinceId) !== Number(previousProvinceId)) {
+      vehicleForm.credit.city_id = null;
+    }
+
+    loadCreditCities(provinceId);
+  }
+);
+
+const amortizationRows = ref(props.quotation?.amortizations ?? []);
+const amortizationMode = ref(props.quotation?.calculation_mode ?? 'annual');
+const amortizationErrors = ref({});
+const amortizationLoading = ref(false);
+const monthlyAmortizationRows = ref([]);
+const monthlyAmortizationVisible = ref(false);
+const monthlyAmortizationLoading = ref(false);
+const monthlyAmortizationErrors = ref({});
+let amortizationTimer;
+
+const amortizationFieldLabels = {
+  vehicle: 'Vehículo',
+  plan_id: 'Plan de seguro',
+  'credit.credit_term_years': 'Plazo del crédito',
+  'vehicle.commercial_value': 'Valor casco',
+  'credit.first_payment_date': 'Fecha del primer pago',
+  insured_amount_range_id: 'Rango de suma asegurada',
+  net_rate: 'Tasa neta',
+  depreciations: 'Depreciaciones',
+  admission_right: 'Derecho de admisión',
+  farmer_insurance_rate: 'Tasa de seguro campesino',
+  superintendency_rate: 'Tasa de Superintendencia',
+  vat_rate: 'Tasa de IVA',
+  calculation_mode: 'Modo de cálculo',
+};
+
+const formatAmortizationErrors = (errors) =>
+  Object.entries(errors).map(([key, rawMessages]) => {
+    const label = amortizationFieldLabels[key] ?? key.split('.').at(-1).replaceAll('_', ' ');
+    const message = Array.isArray(rawMessages) ? rawMessages[0] : rawMessages;
+    const escapedLabel = label.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    const conciseMessage = String(message).replace(
+      new RegExp(`^(?:el|la)\\s+${escapedLabel}\\s*`, 'i'),
+      '',
+    );
+
+    return { key, label, message: conciseMessage };
+  });
+
+const amortizationErrorList = computed(() => formatAmortizationErrors(amortizationErrors.value));
+const monthlyAmortizationErrorList = computed(() =>
+  formatAmortizationErrors(monthlyAmortizationErrors.value),
+);
+
+const monthlyAmortizationGroups = computed(() => {
+  const groups = new Map();
+
+  for (const row of monthlyAmortizationRows.value) {
+    if (!groups.has(row.year_number)) groups.set(row.year_number, []);
+    groups.get(row.year_number).push(row);
+  }
+
+  return Array.from(groups, ([year, rows]) => ({ year, rows }));
+});
+
+const formatAmortizationAmount = (value) =>
+  `$${Number(value || 0).toLocaleString('es-EC', {
+    minimumFractionDigits: 2,
+    maximumFractionDigits: 2,
+  })}`;
+
+const calculateAmortization = () => {
+  clearTimeout(amortizationTimer);
+  if (!amortizationEnabled.value) return;
+
+  amortizationTimer = setTimeout(async () => {
+    if (!props.quotation?.id) return;
+    amortizationLoading.value = true;
+    try {
+      const response = await axios.post(cotizadorRoute('cotizadores.product.vehicle.amortization.preview', [props.product.identifier, props.quotation.id]), { vehicle: vehicleForm, credit: vehicleForm.credit, mode: 'annual' });
+      amortizationMode.value = response.data.data?.mode ?? 'annual';
+      amortizationRows.value = response.data.data?.years ?? [];
+      amortizationErrors.value = {};
+      if (monthlyAmortizationVisible.value) await calculateMonthlyAmortization();
+    } catch (error) {
+      amortizationRows.value = [];
+      amortizationErrors.value = error.response?.data?.errors ?? {};
+    } finally { amortizationLoading.value = false; }
+  }, 350);
+};
+
+const calculateMonthlyAmortization = async () => {
+  if (!amortizationEnabled.value || !props.quotation?.id) return;
+
+  monthlyAmortizationLoading.value = true;
+  try {
+    const response = await axios.post(
+      cotizadorRoute('cotizadores.product.vehicle.amortization.preview', [props.product.identifier, props.quotation.id]),
+      { vehicle: vehicleForm, credit: vehicleForm.credit, mode: 'monthly' },
+    );
+    monthlyAmortizationRows.value = response.data.data?.years ?? [];
+    monthlyAmortizationErrors.value = {};
+  } catch (error) {
+    monthlyAmortizationRows.value = [];
+    monthlyAmortizationErrors.value = error.response?.data?.errors ?? {};
+  } finally {
+    monthlyAmortizationLoading.value = false;
+  }
+};
+
+const toggleMonthlyAmortization = async () => {
+  if (!amortizationEnabled.value) return;
+
+  if (monthlyAmortizationVisible.value) {
+    monthlyAmortizationVisible.value = false;
+    return;
+  }
+
+  monthlyAmortizationVisible.value = true;
+  await calculateMonthlyAmortization();
+};
+
+const downloadMonthlyAmortizationPdf = () => {
+  if (!props.quotation?.id) return;
+
+  const pdfUrl = cotizadorRoute('cotizadores.product.vehicle.amortization.monthly.pdf', [
+    props.product.identifier,
+    props.quotation.id,
+  ]);
+
+  if (isReadOnly.value) {
+    window.location.assign(pdfUrl);
+    return;
+  }
+
+  const vehicleValid = vehicleSectionForm.value?.validate() ?? true;
+  const creditValid = creditSectionForm.value?.validate() ?? true;
+  if (!vehicleValid || !creditValid) return;
+
+  vehicleForm.put(
+    cotizadorRoute('cotizadores.product.vehicle.update', [props.product.identifier, props.quotation.id]),
+    {
+      preserveScroll: true,
+      onSuccess: () => window.location.assign(pdfUrl),
+    },
+  );
+};
+
+watch(() => [amortizationEnabled.value, vehicleForm.commercial_value, vehicleForm.is_new, vehicleForm.credit.insurance_type_id, vehicleForm.credit.plan_id, vehicleForm.credit.credit_term_years, vehicleForm.credit.first_payment_date], calculateAmortization, { immediate: true });
+
+const ownerPersonForm = ref(null);
+const payerPersonForm = ref(null);
+const beneficiariesSection = ref(null);
+const insurabilitySection = ref(null);
+const vehicleSectionForm = ref(null);
+const creditSectionForm = ref(null);
+const paymentErrors = reactive({});
+
+const paymentError = (field) => form.errors[field] ?? paymentErrors[field] ?? null;
+
+const clearPaymentError = (field) => {
+  delete paymentErrors[field];
+};
+
+const validatePayment = () => {
+  if (!sectionEnabled('initial', 'payment')) return true;
+
+  const requiredFields = [
+    ['agency_id', 'La agencia es obligatoria.'],
+    ['payment_method_id', 'La forma de pago es obligatoria.'],
+  ];
+
+  if (requiresAccountDetails.value) {
+    requiredFields.push(
+      ['payment_account_type', 'El tipo de cuenta es obligatorio.'],
+      ['payment_account_number', 'El número de cuenta es obligatorio.'],
+    );
+  }
+
+  requiredFields.forEach(([field, message]) => {
+    if (form[field] === null || form[field] === undefined || form[field] === '') {
+      paymentErrors[field] = message;
+    } else {
+      delete paymentErrors[field];
+    }
+  });
+
+  return requiredFields.every(([field]) => !paymentErrors[field]);
+};
+
+const clearVehicleError = (field) => vehicleForm.clearErrors(field);
+const clearCreditError = (field) => vehicleForm.clearErrors(`credit.${field}`);
+
+const validateInitialPeople = () => {
+  const ownerValid = ownerPersonForm.value?.validate() ?? true;
+  const payerValid = form.payer_is_owner
+    ? true
+    : payerPersonForm.value?.validate() ?? true;
+  const paymentValid = validatePayment();
+
+  return ownerValid && payerValid && paymentValid;
+};
+
+const submitInitial = () => {
+  if (!validateInitialPeople()) return;
+  if (sectionEnabled('initial', 'beneficiaries') && !beneficiariesSection.value?.validate()) return;
+  if (sectionEnabled('initial', 'insurability') && !insurabilitySection.value?.validate()) return;
+  const options = {
+    preserveScroll: true,
+    onSuccess: activateNextTab,
+  };
+
+  if (props.quotation?.id) {
+    form.put(
+      cotizadorRoute('cotizadores.product.update', [props.product.identifier, props.quotation.id]),
+      options
+    );
+    return;
+  }
+
+  form.post(cotizadorRoute('cotizadores.product.store', props.product.identifier), options);
+};
+
+const submitVehicle = () => {
+  if (!props.quotation?.id) return;
+
+  const vehicleValid = vehicleSectionForm.value?.validate() ?? true;
+  const creditValid = creditSectionForm.value?.validate() ?? true;
+  if (!vehicleValid || !creditValid) return;
+
+  vehicleForm.put(
+    cotizadorRoute('cotizadores.product.vehicle.update', [props.product.identifier, props.quotation.id]),
+    {
+      preserveScroll: true,
+      onSuccess: activateNextTab,
+    }
+  );
+};
+
+const submitPlan = () => {
+  if (!props.quotation?.id || isReadOnly.value) return;
+  if (!planForm.plan_id) {
+    planForm.setError('plan_id', 'Selecciona un plan para continuar.');
+    return;
+  }
+
+  planForm.put(
+    cotizadorRoute('cotizadores.product.plan.update', [props.product.identifier, props.quotation.id]),
+    {
+      preserveScroll: true,
+      onSuccess: activateNextTab,
+    },
+  );
+};
+
+const sendToSise = () => {
+  if (
+    isReadOnly.value ||
+    !props.quotation?.id ||
+    siseState.value.sent ||
+    siseForm.processing ||
+    !requiredAttachmentsComplete.value
+  ) return;
+
+  siseForm.attachments = attachmentFiles.value;
+  siseForm.post(
+    cotizadorRoute('cotizadores.product.sise.send', [props.product.identifier, props.quotation.id]),
+    {
+      preserveScroll: true,
+      forceFormData: true,
+      onSuccess: () => {
+        attachmentFiles.value = {};
+        activateTab('summary');
+      },
+    }
+  );
+};
+
+const generateQuotationDocument = async (document) => {
+  if (documentGenerationDisabled.value) return;
+
+  const previewWindow = window.open('', '_blank');
+  documentGenerationError.value = null;
+  generatingDocumentKey.value = document.key;
+
+  try {
+    const response = await axios.post(
+      cotizadorRoute('cotizadores.product.documents.generate', [
+        props.product.identifier,
+        props.quotation.id,
+        document.key,
+      ]),
+    );
+
+    if (previewWindow) {
+      previewWindow.location = response.data.download_url;
+    } else {
+      window.location.assign(response.data.download_url);
+    }
+
+    router.reload({ preserveScroll: true, only: ['quotation'] });
+  } catch (error) {
+    previewWindow?.close();
+    documentGenerationError.value =
+      error.response?.data?.message ??
+      Object.values(error.response?.data?.errors ?? {}).flat()[0] ??
+      'No se pudo generar el PDF. Intenta nuevamente.';
+  } finally {
+    generatingDocumentKey.value = null;
+  }
+};
+
+const submitActiveTab = () => {
+  if (activeTabConfiguration.value?.submit === 'initial') {
+    submitInitial();
+    return;
+  }
+
+  if (activeTabConfiguration.value?.submit === 'vehicle') {
+    submitVehicle();
+    return;
+  }
+
+  if (activeTabConfiguration.value?.submit === 'plan') {
+    submitPlan();
+  }
+};
+
+onMounted(() => {
+  loadClientDependentCities('owner');
+
+  if (!form.payer_is_owner) {
+    loadClientDependentCities('payer');
+  }
+
+  loadVehicleModels(vehicleForm.brand_id);
+  loadVehicleCities(vehicleForm.province_id);
+  loadCreditCities(vehicleForm.credit.province_id);
+});
+</script>
+
+<template>
+  <Head :title="product.name" />
+
+  <AuthenticatedLayout>
+    <main class="mx-auto max-w-7xl px-4 py-6 sm:px-6 lg:px-8">
+      <div class="mb-6 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+        <div>
+          <h1 class="text-2xl font-semibold text-slate-900">{{ product.name }}</h1>
+          <p class="mt-1 text-sm text-slate-600">Cotizador {{ product.identifier }}</p>
+        </div>
+
+        <Link
+          :href="cotizadorRoute('cotizadores.index')"
+          class="inline-flex items-center justify-center rounded-lg border border-slate-200 bg-white px-4 py-2 text-sm font-medium text-slate-700 shadow-sm transition hover:bg-slate-50"
+        >
+          <FontAwesomeIcon :icon="['fas', 'chevron-left']" class="mr-2 text-xs" />
+          Volver
+        </Link>
+      </div>
+
+      <div ref="tabNavigation" class="mb-4 scroll-mt-4 overflow-x-auto">
+        <div class="flex min-w-max gap-2 border-b border-slate-200">
+          <button
+            v-for="tab in tabs"
+            :key="tab.key"
+            type="button"
+            class="border-b-2 px-4 py-3 text-sm font-medium transition"
+            :class="[
+              activeTab === tab.key
+                ? 'border-sky-600 text-sky-700'
+                : 'border-transparent text-slate-500',
+              !canOpenTab(tab.key) ? 'cursor-not-allowed opacity-50' : 'hover:text-slate-800',
+            ]"
+            :disabled="!canOpenTab(tab.key)"
+            @click="activateTab(tab.key)"
+          >
+            {{ tab.label }}
+          </button>
+        </div>
+      </div>
+
+      <form
+        novalidate
+        class="rounded-lg border border-slate-200 bg-white shadow-sm"
+        @submit.prevent="submitActiveTab"
+        @keydown.enter.prevent
+      >
+        <div v-if="activeTab === 'initial'" class="space-y-8 p-5 sm:p-6">
+          <PersonForm
+            ref="ownerPersonForm"
+            v-if="sectionEnabled('initial', 'owner')"
+            v-model="form.owner"
+            :configuration="personConfigurations.owner"
+            :catalogs="localCatalogs"
+            :errors="form.errors"
+            :lookup-state="lookupStates.owner"
+            error-prefix="owner"
+            :disabled="form.processing || isReadOnly"
+            @lookup="lookupClient('owner')"
+          />
+
+          <BeneficiariesSection
+            v-if="sectionEnabled('initial', 'beneficiaries')"
+            ref="beneficiariesSection"
+            v-model="form.beneficiaries"
+            :configuration="personConfigurations.beneficiary"
+            :catalogs="localCatalogs"
+            :errors="form.errors"
+            :connection="connection"
+            :kinship-options="beneficiaryConfiguration.kinships"
+            :max-count="beneficiaryConfiguration.maxCount"
+            :disabled="form.processing || isReadOnly"
+          />
+
+          <InsurabilitySection
+            v-if="sectionEnabled('initial', 'insurability')"
+            ref="insurabilitySection"
+            v-model="form.insurability"
+            :errors="form.errors"
+            :disabled="form.processing || isReadOnly"
+          />
+
+          <section
+            v-if="sectionEnabled('initial', 'payer')"
+            class="rounded-lg border border-slate-200 bg-slate-50 p-4"
+          >
+            <label class="flex items-center gap-3 text-sm font-medium text-slate-800">
+              <input
+                v-model="form.payer_is_owner"
+                type="checkbox"
+                class="rounded border-slate-300 text-sky-600 focus:ring-sky-500"
+                :disabled="form.processing || isReadOnly"
+              />
+              ¿El pagador es el titular del seguro?
+            </label>
+          </section>
+
+          <PersonForm
+            ref="payerPersonForm"
+            v-if="sectionEnabled('initial', 'payer') && !form.payer_is_owner"
+            v-model="form.payer"
+            :configuration="personConfigurations.payer"
+            :catalogs="localCatalogs"
+            :errors="form.errors"
+            :lookup-state="lookupStates.payer"
+            error-prefix="payer"
+            :disabled="form.processing || isReadOnly"
+            @lookup="lookupClient('payer')"
+          />
+
+          <section v-if="sectionEnabled('initial', 'payment')">
+            <div class="mb-4 border-b border-slate-200 pb-3">
+              <h2 class="mb-4 text-lg font-semibold text-blue-900">Datos de pago</h2>
+            </div>
+
+            <div class="grid grid-cols-1 gap-5 md:grid-cols-2">
+
+
+              <div>
+                <label
+                  for="payment_method_id"
+                  class="mb-1 block text-sm font-medium text-slate-700"
+                >
+                  Forma de pago <span class="text-red-600">*</span>
+                </label>
+                <select
+                  id="payment_method_id"
+                  v-model="form.payment_method_id"
+                  class="block w-full rounded-md border-slate-300 text-sm shadow-sm focus:border-sky-500 focus:ring-sky-500"
+                  :class="{ 'border-red-500 bg-red-50/20': paymentError('payment_method_id') }"
+                  :disabled="form.processing || isReadOnly"
+                  :aria-invalid="Boolean(paymentError('payment_method_id'))"
+                  :aria-describedby="
+                    paymentError('payment_method_id') ? 'payment_method_id-error' : undefined
+                  "
+                  required
+                  @change="clearPaymentError('payment_method_id')"
+                >
+                  <option :value="null" disabled>Seleccione una forma de pago</option>
+                  <option
+                    v-for="paymentMethod in localCatalogs.paymentMethods"
+                    :key="paymentMethod.id"
+                    :value="paymentMethod.id"
+                  >
+                    {{ paymentMethod.description }}
+                  </option>
+                </select>
+                <p
+                  v-if="paymentError('payment_method_id')"
+                  id="payment_method_id-error"
+                  class="mt-1 text-sm text-red-600"
+                >
+                  {{ paymentError('payment_method_id') }}
+                </p>
+              </div>
+
+              <template v-if="requiresAccountDetails">
+                <div>
+                  <label for="payment_account_type" class="mb-1 block text-sm font-medium text-slate-700">
+                    Tipo de cuenta <span class="text-red-600">*</span>
+                  </label>
+                  <input
+                    id="payment_account_type"
+                    v-model="form.payment_account_type"
+                    type="text"
+                    readonly
+                    class="block w-full rounded-md border-slate-300 bg-slate-100 text-sm shadow-sm"
+                    aria-label="Tipo de cuenta de ahorros"
+                  />
+                </div>
+                <div>
+                  <label for="payment_account_number" class="mb-1 block text-sm font-medium text-slate-700">
+                    Número de cuenta <span class="text-red-600">*</span>
+                  </label>
+                  <input
+                    id="payment_account_number"
+                    v-model="form.payment_account_number"
+                    type="text"
+                    inputmode="numeric"
+                    autocomplete="off"
+                    maxlength="40"
+                    placeholder="Ingresa la cuenta del pagador"
+                    class="block w-full rounded-md border-slate-300 text-sm shadow-sm focus:border-sky-500 focus:ring-sky-500"
+                    :class="{ 'border-red-500 bg-red-50/20': paymentError('payment_account_number') }"
+                    :disabled="form.processing || isReadOnly"
+                    @input="form.payment_account_number = form.payment_account_number.replace(/\D/g, '')"
+                    @change="clearPaymentError('payment_account_number')"
+                  />
+                  <p v-if="paymentError('payment_account_number')" class="mt-1 text-sm text-red-600">
+                    {{ paymentError('payment_account_number') }}
+                  </p>
+                </div>
+              </template>
+
+                            <div>
+                <label for="agency_id" class="mb-1 block text-sm font-medium text-slate-700">
+                  Agencia <span class="text-red-600">*</span>
+                </label>
+                <select
+                  id="agency_id"
+                  v-model="form.agency_id"
+                  class="block w-full rounded-md border-slate-300 text-sm shadow-sm focus:border-sky-500 focus:ring-sky-500"
+                  :class="{ 'border-red-500 bg-red-50/20': paymentError('agency_id') }"
+                  :disabled="form.processing || isReadOnly"
+                  :aria-invalid="Boolean(paymentError('agency_id'))"
+                  :aria-describedby="paymentError('agency_id') ? 'agency_id-error' : undefined"
+                  required
+                  @change="clearPaymentError('agency_id')"
+                >
+                  <option :value="null" disabled>Seleccione una agencia</option>
+                  <option
+                    v-for="agency in localCatalogs.agencies"
+                    :key="agency.id"
+                    :value="agency.id"
+                  >
+                    {{ agency.name }}
+                  </option>
+                </select>
+                <p
+                  v-if="paymentError('agency_id')"
+                  id="agency_id-error"
+                  class="mt-1 text-sm text-red-600"
+                >
+                  {{ paymentError('agency_id') }}
+                </p>
+                <p
+                  v-else-if="connection === 'afs' && localCatalogs.agencies.length === 0"
+                  class="mt-1 text-sm text-amber-700"
+                >
+                  No tienes agencias asignadas vigentes para esta fecha. Solicita que revisen la asignación de tu ejecutivo.
+                </p>
+              </div>
+            </div>
+          </section>
+        </div>
+
+        <div v-else-if="activeTab === 'plans'" class="space-y-8 p-5 sm:p-6">
+          <ProductPlansSection
+            v-if="sectionEnabled('plans', 'plans')"
+            v-model="planForm.plan_id"
+            :plans="planConfiguration.plans"
+            :coverages="planConfiguration.coverages"
+            :error="planForm.errors.plan_id"
+            :disabled="planForm.processing || isReadOnly"
+          />
+        </div>
+
+        <div v-else-if="activeTab === 'vehicle'" class="space-y-8 p-5 sm:p-6">
+          <VehicleForm
+            ref="vehicleSectionForm"
+            v-if="sectionEnabled('vehicle', 'vehicle')"
+            :model-value="vehicleForm"
+            :chassis-conflict="chassisConflict"
+            :checking-chassis="chassisChecking"
+            :catalogs="localCatalogs"
+            :configuration="vehicleConfiguration"
+            :errors="vehicleForm.errors"
+            :disabled="vehicleForm.processing || isReadOnly"
+            :loading-models="loadingVehicleModels"
+            :loading-cities="loadingVehicleCities"
+            @clear-error="clearVehicleError"
+          />
+
+          <CreditForm
+            ref="creditSectionForm"
+            v-if="sectionEnabled('vehicle', 'credit')"
+            v-model="vehicleForm.credit"
+            :catalogs="localCatalogs"
+            :configuration="creditConfiguration"
+            :errors="vehicleForm.errors"
+            :disabled="vehicleForm.processing || isReadOnly"
+            :loading-cities="loadingCreditCities"
+            @clear-error="clearCreditError"
+          />
+
+          <section v-if="sectionEnabled('vehicle', 'amortization')" class="border-t border-slate-200 pt-6">
+            <h2 class="mb-4 text-base font-semibold text-slate-900">Tabla de amortización</h2>
+            <p v-if="amortizationLoading" class="text-sm text-slate-500">Calculando amortización...</p>
+            <p v-for="error in amortizationErrorList" :key="error.key" class="text-sm text-red-600">
+              <span class="font-medium">{{ error.label }}:</span> {{ error.message }}
+            </p>
+            <div class="overflow-x-auto">
+              <table class="min-w-full border-collapse text-sm">
+                <thead>
+                  <tr class="bg-[#2f5597] text-center text-xs uppercase text-white">
+                    <th class="border border-slate-300 px-3 py-2">{{ amortizationMode === 'annual' ? 'Año' : 'Cuota' }}</th>
+                    <th class="border border-slate-300 px-3 py-2">Fecha</th>
+                    <th class="border border-slate-300 px-3 py-2">Prima Neta</th>
+                    <th class="border border-slate-300 px-3 py-2">{{ amortizationMode === 'annual' ? 'Prima antes Iva' : 'Prima total' }}</th>
+                    <th class="border border-slate-300 px-3 py-2">IVA</th>
+                    <th class="border border-slate-300 px-3 py-2">Prima Total</th>
+                  </tr>
+                </thead>
+                <tbody class="divide-y divide-slate-100"><tr v-for="row in amortizationRows" :key="row.id ?? row.year_number ?? row.installment_number">
+                  <td class="px-3 py-2">{{ row.installment_number }}</td>
+                  <td class="px-3 py-2">{{ row.payment_date }}</td>
+                  <td class="px-3 py-2">{{ row.insured_amount }}</td>
+                  <td class="px-3 py-2">{{ row.base_net_premium}} </td>
+                  <td class="px-3 py-2">{{ row.vat_amount }}</td>
+                  <td class="px-3 py-2">{{ row.total_premium }}  </td>
+                  
+                 
+                </tr></tbody>
+              </table>
+            </div>
+            <p v-if="!amortizationRows.length && !amortizationLoading" class="text-sm text-red-600">Complete los datos pendientes para calcular la amortización.</p>
+
+            <button
+              v-if="amortizationRows.length"
+              type="button"
+              class="mt-5 text-sm font-semibold text-sky-700 underline hover:text-sky-900"
+              :disabled="monthlyAmortizationLoading"
+              @click="toggleMonthlyAmortization"
+            >
+              {{ monthlyAmortizationLoading ? 'Calculando cuotas...' : monthlyAmortizationVisible ? 'Ocultar cuotas por mes' : 'Cuotas por mes' }}
+            </button>
+
+            <div v-if="monthlyAmortizationVisible" class="mt-5 overflow-x-auto">
+              <h3 class="mb-3 text-base font-semibold text-slate-900">Cuotas por mes</h3>
+              <button
+                type="button"
+                class="mb-3 inline-flex text-sm font-semibold text-sky-700 underline hover:text-sky-900 disabled:cursor-not-allowed disabled:opacity-60"
+                :disabled="vehicleForm.processing || monthlyAmortizationLoading"
+                @click="downloadMonthlyAmortizationPdf"
+              >
+                {{ vehicleForm.processing ? 'Guardando...' : 'Descargar PDF' }}
+              </button>
+              <p v-for="error in monthlyAmortizationErrorList" :key="error.key" class="text-sm text-red-600">
+                <span class="font-medium">{{ error.label }}:</span> {{ error.message }}
+              </p>
+              <table class="min-w-full border-collapse text-sm">
+                <thead>
+                  <tr class="bg-[#2f5597] text-center text-xs uppercase text-white">
+                    <th class="border border-slate-300 px-3 py-2">Año</th>
+                    <th class="border border-slate-300 px-3 py-2">Cuota #</th>
+                    <th class="border border-slate-300 px-3 py-2">Valor asegurado</th>
+                    <th class="border border-slate-300 px-3 py-2">Prima total anual</th>
+                    <th class="border border-slate-300 px-3 py-2">Valor cuota</th>
+                  </tr>
+                </thead>
+                <tbody class="divide-y divide-slate-100">
+                  <template v-for="group in monthlyAmortizationGroups" :key="group.year">
+                    <tr v-for="(row, index) in group.rows" :key="`${group.year}-${row.installment_number}`" class="text-center">
+                      <td v-if="index === 0" :rowspan="group.rows.length" class="border border-slate-300 px-3 py-1 align-middle">
+                        {{ group.year }}
+                      </td>
+                      <td class="border border-slate-300 px-3 py-1">{{ row.installment_number }}</td>
+                      <td v-if="index === 0" :rowspan="group.rows.length" class="border border-slate-300 px-3 py-1 align-middle">
+                        {{ formatAmortizationAmount(row.insured_amount) }}
+                      </td>
+                      <td v-if="index === 0" :rowspan="group.rows.length" class="border border-slate-300 px-3 py-1 align-middle">
+                        {{ formatAmortizationAmount(row.total_premium) }}
+                      </td>
+                      <td class="border border-slate-300 px-3 py-1">
+                        {{ formatAmortizationAmount(row.monthly_installment) }}
+                      </td>
+                    </tr>
+                  </template>
+                </tbody>
+              </table>
+            </div>
+          </section>
+        </div>
+
+        <div v-else-if="activeTab === 'summary'" class="p-5 sm:p-6">
+          <QuotationSummary
+            v-if="sectionEnabled('summary', 'summary')"
+            :quotation="quotation"
+            :catalogs="localCatalogs"
+            :person-configurations="personConfigurations"
+            :plan-configuration="planConfiguration"
+            :enabled-sections="[...configuredSections]"
+          />
+
+          <section
+            v-if="sectionEnabled('summary', 'document_generation') && generatedDocuments.length"
+            class="mt-6 border-t border-slate-200 pt-4"
+          >
+            <h3 class="mb-2 text-sm font-semibold text-slate-900">Documentos de la cotización</h3>
+            <p class="mb-3 text-sm text-slate-600">
+              Genera el PDF con los datos guardados de la cotización y el plan seleccionado.
+            </p>
+            <p
+              v-if="documentGenerationDisabled && !isReadOnly && !generatingDocumentKey"
+              class="mb-3 text-sm text-amber-700"
+            >
+              Guarda los cambios pendientes y selecciona un plan antes de generar el documento.
+            </p>
+            <p v-if="documentGenerationError" class="mb-3 text-sm text-red-700" role="alert">
+              {{ documentGenerationError }}
+            </p>
+            <div class="flex flex-wrap gap-3">
+              <button
+                v-for="document in generatedDocuments"
+                :key="document.key"
+                type="button"
+                class="inline-flex items-center justify-center rounded-lg bg-sky-700 px-4 py-2 text-sm font-semibold text-white shadow-sm transition hover:bg-sky-800 disabled:cursor-not-allowed disabled:opacity-50"
+                :disabled="documentGenerationDisabled"
+                @click="generateQuotationDocument(document)"
+              >
+                <FontAwesomeIcon
+                  :icon="generatingDocumentKey === document.key ? ['fas', 'spinner'] : ['fas', 'file-pdf']"
+                  class="mr-2"
+                  :class="{ 'animate-spin': generatingDocumentKey === document.key }"
+                />
+                {{ generatingDocumentKey === document.key ? 'Generando PDF...' : document.label }}
+              </button>
+            </div>
+          </section>
+
+          <section
+            v-if="sectionEnabled('summary', 'attachments')"
+            class="mt-6 border-t border-slate-200 pt-4"
+          >
+            <h3 class="mb-3 text-sm font-semibold text-slate-900">Archivos adjuntos</h3>
+            <DocumentTable
+              :configuration="documentConfiguration"
+              :read-only="isReadOnly"
+              :current-files-by-slug="quotation?.document_files ?? {}"
+              v-model="attachmentFiles"
+              :errors="siseForm.errors"
+              @required-complete="requiredAttachmentsComplete = $event"
+              @preview="openAttachmentPreview"
+            />
+          </section>
+
+          <section
+            v-if="sectionEnabled('summary', 'sise')"
+            class="mt-6 border-t border-slate-200 pt-4"
+            :aria-live="siseForm.processing ? 'polite' : 'off'"
+          >
+            <div class="flex flex-col gap-2 sm:flex-row sm:items-start sm:justify-between">
+              <div>
+                <h3 class="text-sm font-semibold text-slate-900">Integración con SISE</h3>
+                <p
+                  class="mt-1 text-sm"
+                  :class="
+                    siseState.sent
+                      ? 'text-emerald-700'
+                      : siseState.status === 'error' || siseState.status === 'partial'
+                        ? 'text-red-700'
+                        : 'text-slate-600'
+                  "
+                >
+                  {{ siseState.message }}
+                </p>
+              </div>
+
+              <span
+                class="inline-flex w-fit items-center gap-1.5 text-xs font-semibold"
+                :class="siseState.sent ? 'text-emerald-700' : 'text-slate-500'"
+              >
+                <FontAwesomeIcon
+                  :icon="siseState.sent ? ['fas', 'circle-check'] : ['fas', 'clock']"
+                />
+                {{ siseStatusLabel }}
+              </span>
+            </div>
+
+            <div v-if="siseState.results?.length" class="mt-3 divide-y divide-slate-200">
+              <div
+                v-for="result in siseState.results"
+                :key="`${result.nro_iden}-${result.cod_aseg ?? 'error'}`"
+                class="grid gap-1 py-2 text-xs sm:grid-cols-[10rem_7rem_minmax(0,1fr)] sm:text-sm"
+              >
+                <span class="font-medium text-slate-800">{{ result.nro_iden }}</span>
+                <span class="text-slate-600">{{ result.cod_aseg ?? '-' }}</span>
+                <span :class="siseResultSucceeded(result) ? 'text-emerald-700' : 'text-red-700'">
+                  {{ result.mensaje || (siseResultSucceeded(result) ? 'Enviado' : 'No enviado') }}
+                </span>
+              </div>
+            </div>
+          </section>
+        </div>
+
+        <div v-else class="p-6">
+          <div class="rounded-lg border border-slate-200 bg-slate-50 p-6">
+            <h2 class="text-base font-semibold text-slate-900">
+              {{ tabs.find((tab) => tab.key === activeTab)?.label }}
+            </h2>
+          </div>
+        </div>
+
+        <div
+          class="flex flex-col-reverse gap-3 border-t border-slate-200 bg-slate-50 px-5 py-4 sm:flex-row sm:items-center sm:justify-between sm:px-6"
+        >
+          <button
+            type="button"
+            class="inline-flex items-center justify-center rounded-lg border border-slate-200 bg-white px-4 py-2 text-sm font-medium text-slate-700 shadow-sm transition hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-50"
+            :disabled="!canActivatePreviousTab || form.processing || vehicleForm.processing || planForm.processing"
+            @click="activatePreviousTab"
+          >
+            <FontAwesomeIcon :icon="['fas', 'chevron-left']" class="mr-2 text-xs" />
+            Atrás
+          </button>
+
+          <button
+            v-if="activeTabConfiguration?.submit && !isReadOnly"
+            type="submit"
+            class="inline-flex items-center justify-center rounded-lg bg-sky-700 px-5 py-2 text-sm font-semibold text-white shadow-sm transition hover:bg-sky-800 disabled:cursor-not-allowed disabled:opacity-60"
+            :disabled="form.processing || vehicleForm.processing || planForm.processing"
+          >
+            <FontAwesomeIcon
+              v-if="form.processing || vehicleForm.processing || planForm.processing"
+              :icon="['fas', 'spinner']"
+              class="mr-2 animate-spin"
+            />
+            Siguiente
+          </button>
+
+          <button
+            v-else-if="sectionEnabled(activeTab, 'sise') && canSendToSise"
+            type="button"
+            class="inline-flex items-center justify-center rounded-lg bg-sky-700 px-5 py-2 text-sm font-semibold text-white shadow-sm transition hover:bg-sky-800 disabled:cursor-not-allowed disabled:bg-emerald-700 disabled:opacity-80"
+            :disabled="siseForm.processing || siseState.sent || !requiredAttachmentsComplete"
+            @click="sendToSise"
+          >
+            <FontAwesomeIcon
+              :icon="
+                siseForm.processing
+                  ? ['fas', 'spinner']
+                  : siseState.sent
+                    ? ['fas', 'circle-check']
+                    : ['fas', 'arrow-right']
+              "
+              class="mr-2"
+              :class="{ 'animate-spin': siseForm.processing }"
+            />
+            {{ siseForm.processing ? 'Enviando...' : siseState.sent ? 'Enviado' : 'Enviar' }}
+          </button>
+        </div>
+      </form>
+    </main>
+
+    <Teleport to="body">
+      <div
+        v-if="duplicateConflict"
+        class="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4"
+        role="presentation"
+        @click.self="duplicateConflict.status === 'blocked' && closeDuplicateConflict()"
+      >
+        <section
+          class="w-full max-w-lg rounded-lg bg-white shadow-xl"
+          role="alertdialog"
+          aria-modal="true"
+          aria-labelledby="duplicate-conflict-title"
+        >
+          <div
+            class="flex items-start justify-between border-b px-5 py-4"
+            :class="
+              duplicateConflict.status === 'blocked'
+                ? 'border-red-100 bg-red-50'
+                : 'border-amber-100 bg-amber-50'
+            "
+          >
+            <h2
+              id="duplicate-conflict-title"
+              class="text-base font-semibold"
+              :class="
+                duplicateConflict.status === 'blocked' ? 'text-red-800' : 'text-amber-800'
+              "
+            >
+              {{
+                duplicateConflict.status === 'blocked'
+                  ? duplicateConflict.kind === 'chassis'
+                    ? 'Chasis ya registrado'
+                    : 'Cotización finalizada'
+                  : 'Cotización en proceso'
+              }}
+            </h2>
+            <button
+              v-if="duplicateConflict.status === 'blocked'"
+              type="button"
+              class="rounded-md p-1 text-slate-500 hover:bg-white hover:text-slate-800"
+              aria-label="Cerrar"
+              title="Cerrar"
+              @click="closeDuplicateConflict"
+            >
+              <FontAwesomeIcon :icon="['fas', 'xmark']" />
+            </button>
+          </div>
+
+          <div class="p-5">
+            <p class="text-sm leading-6 text-slate-700">
+              {{ duplicateConflict.message }}
+            </p>
+
+            <div
+              v-if="duplicateConflict.status === 'requires_confirmation'"
+              class="mt-5 flex justify-end gap-2"
+            >
+              <button
+                type="button"
+                class="rounded-md border border-slate-300 bg-white px-4 py-2 text-sm font-semibold text-slate-700 hover:bg-slate-50"
+                :disabled="form.processing || isReadOnly"
+                @click="declineNewQuotation"
+              >
+                No
+              </button>
+              <button
+                type="button"
+                class="rounded-md bg-amber-700 px-4 py-2 text-sm font-semibold text-white hover:bg-amber-800"
+                :disabled="form.processing || isReadOnly"
+                @click="confirmNewQuotation"
+              >
+                Sí, continuar
+              </button>
+            </div>
+
+            <div v-else class="mt-5 flex justify-end">
+              <button
+                type="button"
+                class="rounded-md bg-slate-700 px-4 py-2 text-sm font-semibold text-white hover:bg-slate-800"
+                @click="closeDuplicateConflict"
+              >
+                Cerrar
+              </button>
+            </div>
+          </div>
+        </section>
+      </div>
+    </Teleport>
+
+    <AttachmentPreviewModal
+      v-model="attachmentPreviewOpen"
+      :attachments="attachmentPreviewFiles"
+      :initial-index="attachmentPreviewIndex"
+    />
+  </AuthenticatedLayout>
+</template>

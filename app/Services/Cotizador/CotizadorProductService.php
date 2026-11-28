@@ -1,0 +1,74 @@
+<?php
+
+namespace App\Services\Cotizador;
+
+use App\Models\Product\Product;
+use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Support\Collection;
+
+class CotizadorProductService
+{
+    private const PRODUCT_CONNECTION = 'core';
+
+    public function available(): Collection
+    {
+        $configuration = $this->loadConfiguration();
+        $configurations = (array) ($configuration['products'] ?? []);
+
+        return $this->availableQuery()
+            ->orderBy('name')
+            ->get(['id', 'identifier', 'name'])
+            ->map(function (Product $product) use ($configurations): array {
+                $productConfiguration = $configurations[$product->identifier] ?? null;
+                $configured = is_array($productConfiguration) && ! empty($productConfiguration['tabs']);
+
+                return [
+                    'id'         => $product->id,
+                    'identifier' => $product->identifier,
+                    'name'       => $product->name,
+                    'icon'       => $productConfiguration['icon'] ?? 'clipboard-list',
+                    'configured' => $configured,
+                    'message'    => $configured ? null : 'Configuración pendiente',
+                    'route'      => $configured
+                        ? route('cotizadores.product.index', [$product->identifier])
+                        : null,
+                ];
+            });
+    }
+
+    public function configuration(Product $product): ?array
+    {
+        $configuration = $this->loadConfiguration()['products'][$product->identifier] ?? null;
+
+        return is_array($configuration) && ! empty($configuration['tabs']) ? $configuration : null;
+    }
+
+    public function isAvailable(Product $product): bool
+    {
+        return $this->availableQuery()->whereKey($product->getKey())->exists();
+    }
+
+    private function availableQuery(): Builder
+    {
+        $configuration = $this->loadConfiguration();
+        $channelSlugs = array_values(array_filter(
+            (array) ($configuration['channel_slugs'] ?? []),
+            fn (mixed $slug): bool => is_string($slug) && trim($slug) !== '',
+        ));
+
+        return Product::on(self::PRODUCT_CONNECTION)
+            ->where('status', true)
+            ->whereDate('valid_from', '<=', now())
+            ->whereDate('valid_to', '>=', now())
+            ->whereHas('channelNodes', function (Builder $query) use ($channelSlugs): void {
+                $query->whereIn('pro_channel_nodes.slug', $channelSlugs)
+                    ->where('pro_channel_nodes.status', true)
+                    ->where('pro_product_channel.status', true);
+            });
+    }
+
+    private function loadConfiguration(): array
+    {
+        return (array) config('cotizador', []);
+    }
+}

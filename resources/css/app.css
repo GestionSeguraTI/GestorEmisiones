@@ -1,0 +1,40 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+.fade-enter-active,
+.fade-leave-active {
+  transition: opacity 0.15s ease-out;
+}
+.fade-enter-from,
+.fade-leave-to {
+  opacity: 0;
+}
+
+.Vue-Toastification__container.top-center {
+  top: 72px;
+}
+
+.Vue-Toastification__toast.sggs-toast {
+  min-width: 264px;
+  max-width: 336px;
+  min-height: 34px;
+  padding: 8px 12px;
+  border-radius: 8px;
+  font-size: 6px;
+  font-weight: 600;
+  top: 54px;
+  line-height: 1.2;
+}
+
+.Vue-Toastification__toast--success.sggs-toast {
+  background: #ecfdf5;
+  border: 1px solid #a7f3d0;
+  color: #047857;
+}
+
+.Vue-Toastification__toast--error.sggs-toast {
+  background: #fff1f2;
+  border: 1px solid #fecdd3;
+  color: #be123c;
+}

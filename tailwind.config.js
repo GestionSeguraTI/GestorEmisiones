@@ -1,0 +1,49 @@
+import defaultTheme from 'tailwindcss/defaultTheme'
+import forms from '@tailwindcss/forms'
+
+export default {
+  content: [
+    './vendor/laravel/framework/src/Illuminate/Pagination/resources/views/*.blade.php',
+    './storage/framework/views/*.php',
+    './resources/views/**/*.blade.php',
+    './resources/js/Components/*.vue',
+    './resources/js/**/*.vue',
+    './resources/js/**/**/*.vue',
+  ],
+  theme: {
+    extend: {
+      colors: {
+        primary: '#024364', // color de marca
+        50: '#f2f7fa',
+        100: '#e6eff6',
+        200: '#cde0ec',
+        300: '#a3c7db',
+        400: '#77abc7',
+        500: '#4a8fb3',
+        600: '#2c749a',
+        700: '#024364', // ancla
+        800: '#033852',
+        900: '#022a3e',
+        950: '#011c2a',
+      },
+      fontFamily: {
+        sans: ['Figtree', ...defaultTheme.fontFamily.sans],
+      },
+    },
+  },
+  safelist: [
+    // anillos
+    { pattern: /ring-(blue|indigo|amber|emerald|rose|gray|slate)-100/ },
+    // bordes
+    { pattern: /border-(blue|indigo|amber|emerald|rose|gray|slate)-500/ },
+    // texto
+    { pattern: /text-(blue|indigo|amber|emerald|rose|gray|slate)-700/ },
+    // puntos/indicadores
+    { pattern: /bg-(blue|indigo|amber|emerald|rose|gray|slate)-500/ },
+    // gradientes
+    { pattern: /from-(blue|indigo|amber|emerald|rose|gray|slate)-50/ },
+    'to-white',
+  ],
+
+  plugins: [forms],
+};

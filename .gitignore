@@ -1,0 +1,43 @@
+/vendor/
+node_modules/
+npm-debug.log
+yarn-error.log
+
+public/storage
+public/hot
+
+storage/*.key
+.env
+.env.production
+/bd.sql
+Homestead.yaml
+Homestead.json
+/.vagrant
+.phpunit.result.cache
+
+
+#config/app.php
+
+
+# Ignorar build de Vite
+# /public/build/
+# /public/build/assets/
+# /public/build/manifest.json
+
+# Ignorar configuración local de Vite
+# /vite.config.js
+
+# Ignorar lock de npm si lo deseas
+# /package-lock.json
+# Laravel logs / cache
+/storage/logs/
+/storage/framework/cache/data/
+/storage/framework/sessions/
+/storage/framework/views/
+
+# Documentos locales de trabajo (no versionar)
+/esquema odoo.md
+/sdd/auditoria.md
+sdd/auditoria.md
+sdd/specs/operaciones/endosos/ruta.md
+/login.json

@@ -1,0 +1,304 @@
+<script setup>
+import { computed, ref } from 'vue';
+import axios from 'axios';
+
+import PersonForm from '@/Components/Person/PersonForm.vue';
+
+const beneficiaries = defineModel({ type: Array, default: () => [] });
+
+const props = defineProps({
+  configuration: { type: Object, required: true },
+  catalogs: { type: Object, default: () => ({}) },
+  errors: { type: Object, default: () => ({}) },
+  connection: { type: String, default: 'core' },
+  kinshipOptions: { type: Array, default: () => [] },
+  maxCount: { type: Number, default: 5 },
+  disabled: { type: Boolean, default: false },
+});
+
+const emptyClient = () => ({
+  id: null,
+  identification_type_id: null,
+  identification: null,
+  first_name: null,
+  first_surname: null,
+  birth_date: null,
+  gender_id: null,
+  phone: null,
+  residence_address: null,
+});
+
+const blankBeneficiary = () => ({
+  client: emptyClient(),
+  participation_percentage: null,
+  kinship: '',
+});
+
+const editorOpen = ref(false);
+const editingIndex = ref(null);
+const draft = ref(blankBeneficiary());
+const personForm = ref(null);
+const lookupState = ref({ status: null, message: null });
+const draftError = ref('');
+const totalError = ref('');
+
+const totalParticipation = computed(() =>
+  beneficiaries.value.reduce((total, item) => total + Number(item.participation_percentage || 0), 0)
+);
+const fullName = (client) =>
+  [client?.first_name, client?.middle_name, client?.first_surname, client?.second_surname]
+    .filter(Boolean)
+    .join(' ');
+const draftIndex = computed(() => editingIndex.value ?? beneficiaries.value.length);
+const clientErrorPrefix = computed(() => `beneficiaries.${draftIndex.value}.client`);
+const kinshipError = computed(() => props.errors[`beneficiaries.${draftIndex.value}.kinship`]);
+const participationError = computed(() =>
+  props.errors[`beneficiaries.${draftIndex.value}.participation_percentage`]
+);
+
+const openNew = () => {
+  if (props.disabled || beneficiaries.value.length >= props.maxCount) return;
+  editingIndex.value = null;
+  draft.value = blankBeneficiary();
+  lookupState.value = { status: null, message: null };
+  draftError.value = '';
+  editorOpen.value = true;
+};
+
+const editBeneficiary = (index) => {
+  if (props.disabled) return;
+  editingIndex.value = index;
+  draft.value = {
+    ...blankBeneficiary(),
+    ...beneficiaries.value[index],
+    client: { ...emptyClient(), ...(beneficiaries.value[index]?.client ?? {}) },
+  };
+  lookupState.value = { status: null, message: null };
+  draftError.value = '';
+  editorOpen.value = true;
+};
+
+const closeEditor = () => {
+  editorOpen.value = false;
+  editingIndex.value = null;
+  draft.value = blankBeneficiary();
+  draftError.value = '';
+};
+
+const lookupClient = async ({ identification, identificationTypeId }) => {
+  if (!identification) return;
+
+  draft.value.client = {
+    ...emptyClient(),
+    identification,
+    identification_type_id: identificationTypeId,
+  };
+  lookupState.value = { status: 'loading', message: 'Consultando cliente...' };
+
+  try {
+    const response = await axios.get(
+      route('cotizadores.credivehiculos.clients.lookup', identification),
+    );
+
+    if (response.data.found) {
+      draft.value.client = { ...emptyClient(), ...response.data.client };
+      lookupState.value = { status: 'found', message: 'Cliente encontrado y cargado.' };
+      return;
+    }
+
+    lookupState.value = { status: 'not-found', message: 'Cliente no encontrado.' };
+  } catch {
+    lookupState.value = { status: 'error', message: 'No se pudo consultar el cliente.' };
+  }
+};
+
+const saveDraft = () => {
+  draftError.value = '';
+  if (!(personForm.value?.validate() ?? false)) return;
+
+  const percentage = Number(draft.value.participation_percentage);
+  if (!Number.isFinite(percentage) || percentage <= 0 || percentage > 100) {
+    draftError.value = 'La participación debe ser mayor que 0 y no superar el 100%.';
+    return;
+  }
+
+  if (!draft.value.kinship) {
+    draftError.value = 'Selecciona el parentesco.';
+    return;
+  }
+
+  const duplicate = beneficiaries.value.some((item, index) =>
+    index !== editingIndex.value &&
+    String(item.client?.identification ?? '').trim().toUpperCase() ===
+      String(draft.value.client?.identification ?? '').trim().toUpperCase()
+  );
+  if (duplicate) {
+    draftError.value = 'La identificación ya está registrada como beneficiario.';
+    return;
+  }
+
+  const existingTotal = beneficiaries.value.reduce((total, item, index) =>
+    index === editingIndex.value ? total : total + Number(item.participation_percentage || 0), 0
+  );
+  if (existingTotal + percentage > 100) {
+    draftError.value = 'La participación acumulada no puede superar el 100%.';
+    return;
+  }
+
+  const next = [...beneficiaries.value];
+  const saved = {
+    ...draft.value,
+    participation_percentage: percentage.toFixed(2),
+  };
+
+  if (editingIndex.value === null) next.push(saved);
+  else next.splice(editingIndex.value, 1, saved);
+
+  beneficiaries.value = next;
+  totalError.value = '';
+  closeEditor();
+};
+
+const removeBeneficiary = (index) => {
+  if (props.disabled) return;
+  beneficiaries.value = beneficiaries.value.filter((_, itemIndex) => itemIndex !== index);
+  if (editingIndex.value === index) closeEditor();
+  totalError.value = '';
+};
+
+const validate = () => {
+  if (editorOpen.value) {
+    draftError.value = 'Guarda o cancela el beneficiario antes de continuar.';
+    return false;
+  }
+
+  totalError.value = beneficiaries.value.length > 0 && Math.round(totalParticipation.value * 100) !== 10000
+    ? 'La participación total de los beneficiarios debe sumar el 100%.'
+    : '';
+
+  return totalError.value === '';
+};
+
+defineExpose({ validate });
+</script>
+
+<template>
+  <section class="space-y-4 rounded-lg border border-slate-200 p-4">
+    <div class="flex flex-wrap items-start justify-between gap-3 border-b border-slate-200 pb-3">
+      <div>
+        <h2 class="text-lg font-semibold text-blue-900">Datos del Beneficiario</h2>
+        <p class="mt-1 text-sm text-slate-600">
+          Máximo {{ maxCount }} beneficiarios. La participación total debe sumar 100%.
+        </p>
+      </div>
+      <button
+        type="button"
+        class="rounded-lg bg-blue-900 px-4 py-2 text-sm font-medium text-white transition hover:bg-blue-800 disabled:cursor-not-allowed disabled:opacity-50"
+        :disabled="disabled || beneficiaries.length >= maxCount"
+        @click="openNew"
+      >
+        Nuevo Beneficiario
+      </button>
+    </div>
+
+    <div v-if="editorOpen" class="space-y-4 rounded-lg border border-slate-200 bg-slate-50 p-4">
+      <PersonForm
+        ref="personForm"
+        v-model="draft.client"
+        :configuration="configuration"
+        :catalogs="catalogs"
+        :errors="errors"
+        :error-prefix="clientErrorPrefix"
+        :lookup-state="lookupState"
+        :disabled="disabled"
+        @lookup="lookupClient"
+      />
+
+      <div class="grid grid-cols-1 gap-4 md:grid-cols-2">
+        <div>
+          <label class="mb-1 block text-sm font-medium text-slate-700" for="beneficiary-participation">
+            Participación (%) <span class="text-red-600">*</span>
+          </label>
+          <input
+            id="beneficiary-participation"
+            v-model="draft.participation_percentage"
+            type="number"
+            min="0.01"
+            max="100"
+            step="0.01"
+            class="block w-full rounded-lg border border-slate-300 px-3 py-2 text-sm shadow-sm focus:border-sky-500 focus:ring-sky-500"
+            :disabled="disabled"
+          />
+          <p v-if="participationError" class="mt-1 text-sm text-red-600">{{ participationError }}</p>
+        </div>
+        <div>
+          <label class="mb-1 block text-sm font-medium text-slate-700" for="beneficiary-kinship">
+            Parentesco <span class="text-red-600">*</span>
+          </label>
+          <select
+            id="beneficiary-kinship"
+            v-model="draft.kinship"
+            class="block w-full rounded-lg border border-slate-300 px-3 py-2 text-sm shadow-sm focus:border-sky-500 focus:ring-sky-500"
+            :disabled="disabled"
+          >
+            <option value="" disabled>Seleccione</option>
+            <option v-for="kinship in kinshipOptions" :key="kinship" :value="kinship">
+              {{ kinship }}
+            </option>
+          </select>
+          <p v-if="kinshipError" class="mt-1 text-sm text-red-600">{{ kinshipError }}</p>
+        </div>
+      </div>
+
+      <p v-if="draftError" class="text-sm text-red-600">{{ draftError }}</p>
+
+      <div class="flex justify-end gap-2">
+        <button type="button" class="rounded-lg border border-slate-300 bg-white px-4 py-2 text-sm" @click="closeEditor">
+          Cancelar
+        </button>
+        <button type="button" class="rounded-lg bg-blue-900 px-4 py-2 text-sm font-medium text-white" @click="saveDraft">
+          Guardar
+        </button>
+      </div>
+    </div>
+
+    <p v-if="totalError" class="text-sm text-red-600">{{ totalError }}</p>
+    <p v-if="errors.beneficiaries" class="text-sm text-red-600">{{ errors.beneficiaries }}</p>
+
+    <div v-if="beneficiaries.length" class="overflow-x-auto rounded border border-slate-200">
+      <table class="min-w-full text-xs text-slate-800 sm:text-sm">
+        <thead class="bg-slate-50 text-left">
+          <tr>
+            <th class="px-3 py-2">Beneficiario</th>
+            <th class="px-3 py-2">Identificación</th>
+            <th class="px-3 py-2">Fecha nacimiento</th>
+            <th class="px-3 py-2">Celular</th>
+            <th class="px-3 py-2">Parentesco</th>
+            <th class="px-3 py-2 text-right">Participación</th>
+            <th class="px-3 py-2 text-right">Acciones</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr v-for="(beneficiary, index) in beneficiaries" :key="beneficiary.id ?? beneficiary.client?.identification ?? index"
+            class="border-t border-slate-200 odd:bg-white even:bg-slate-50">
+            <td class="px-3 py-2">{{ fullName(beneficiary.client) || '—' }}</td>
+            <td class="px-3 py-2">{{ beneficiary.client?.identification || '—' }}</td>
+            <td class="px-3 py-2">{{ beneficiary.client?.birth_date || '—' }}</td>
+            <td class="px-3 py-2">{{ beneficiary.client?.phone || '—' }}</td>
+            <td class="px-3 py-2">{{ beneficiary.kinship }}</td>
+            <td class="px-3 py-2 text-right">{{ Number(beneficiary.participation_percentage || 0).toFixed(2) }}%</td>
+            <td class="whitespace-nowrap px-3 py-2 text-right">
+              <button type="button" class="mr-2 text-sky-700 hover:underline" :disabled="disabled" @click="editBeneficiary(index)">Editar</button>
+              <button type="button" class="text-red-700 hover:underline" :disabled="disabled" @click="removeBeneficiary(index)">Eliminar</button>
+            </td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+
+    <div class="flex justify-end gap-8 border-t border-slate-200 bg-slate-50 px-3 py-2 text-sm font-semibold text-blue-900">
+      <span>Participación {{ totalParticipation.toFixed(2) }}%</span>
+      <span>Cuántos {{ beneficiaries.length }}</span>
+    </div>
+  </section>
+</template>
