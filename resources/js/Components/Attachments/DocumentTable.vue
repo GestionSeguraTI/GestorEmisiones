@@ -166,30 +166,30 @@ watch(requiredComplete, (complete) => emit('required-complete', complete), { imm
         <span class="font-semibold text-slate-700">Progreso de Documentación:</span>
         <span
           v-if="totalRequired > 0"
-          class="inline-flex items-center gap-1 rounded-full px-2 py-0.5 font-bold"
+          class="inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-xs font-bold"
           :class="completedRequired >= totalRequired ? 'bg-emerald-100 text-emerald-800' : 'bg-amber-100 text-amber-800'"
         >
-          <FontAwesomeIcon :icon="completedRequired >= totalRequired ? ['fas', 'circle-check'] : ['fas', 'circle-exclamation']" />
+          <FontAwesomeIcon :icon="completedRequired >= totalRequired ? ['fas', 'circle-check'] : ['fas', 'circle-exclamation']" aria-hidden="true" />
           {{ completedRequired }} de {{ totalRequired }} obligatorios listos
         </span>
-        <span v-else class="text-slate-500">
+        <span v-else class="text-slate-600">
           No hay documentos obligatorios para este estado.
         </span>
       </div>
-      <span class="text-[11px] text-slate-400">
+      <span class="text-xs text-slate-500">
         Puedes arrastrar archivos directamente a cada fila.
       </span>
     </div>
 
     <!-- Tabla Compacta de Archivos -->
     <div class="overflow-x-auto rounded-lg border border-slate-200 bg-white shadow-sm">
-      <table class="min-w-full divide-y divide-slate-200 text-left text-xs">
-        <thead class="bg-slate-50/80 text-[11px] font-bold uppercase tracking-wider text-slate-500">
+      <table class="min-w-full divide-y divide-slate-200 text-left text-xs sm:text-sm">
+        <thead class="bg-slate-50/80 text-xs font-bold uppercase tracking-wider text-slate-600">
           <tr>
             <th class="py-2.5 pl-3 pr-2">Documento</th>
-            <th class="py-2.5 px-2 text-center w-24">Requisito</th>
+            <th class="py-2.5 px-2 text-center w-28">Requisito</th>
             <th class="py-2.5 px-2">Archivo Actual / Por Subir</th>
-            <th class="py-2.5 pl-2 pr-3 text-right w-44">Acción</th>
+            <th class="py-2.5 pl-2 pr-3 text-right w-48">Acción</th>
           </tr>
         </thead>
         <tbody class="divide-y divide-slate-100 text-slate-700">
@@ -198,7 +198,7 @@ watch(requiredComplete, (complete) => emit('required-complete', complete), { imm
             :key="type.slug"
             class="transition-colors"
             :class="[
-              activeDragSlug === type.slug ? 'bg-primary/10 border-primary' : 'hover:bg-slate-50/60',
+              activeDragSlug === type.slug ? 'bg-sky-50 border-sky-300' : 'hover:bg-slate-50/60',
               (localErrors[type.slug] || (errors[`attachments.${type.slug}`] || errors[`documents.${type.slug}`])) ? 'bg-rose-50/40' : ''
             ]"
             @dragover.prevent="!readOnly && (activeDragSlug = type.slug)"
@@ -206,94 +206,95 @@ watch(requiredComplete, (complete) => emit('required-complete', complete), { imm
             @drop.prevent="!readOnly && onDrop(type, $event)"
           >
             <!-- 1. Documento -->
-            <td class="py-2 pl-3 pr-2 align-middle">
+            <td class="py-2.5 pl-3 pr-2 align-middle">
               <div class="font-semibold text-slate-800">{{ type.label }}</div>
-              <div class="text-[10px] text-slate-400">
+              <div class="text-xs text-slate-500">
                 {{ (type.mimes || []).map((m) => m.toUpperCase()).join(', ') }} &bull; Máx. {{ formatFileSize(Number(type.max_kb || 2048) * 1024) }}
               </div>
-              <div v-if="localErrors[type.slug] || (errors[`attachments.${type.slug}`] || errors[`documents.${type.slug}`])" class="mt-0.5 text-[10px] font-semibold text-rose-600">
+              <div v-if="localErrors[type.slug] || (errors[`attachments.${type.slug}`] || errors[`documents.${type.slug}`])" class="mt-0.5 text-xs font-semibold text-rose-600">
                 {{ localErrors[type.slug] || (errors[`attachments.${type.slug}`] || errors[`documents.${type.slug}`]) }}
               </div>
             </td>
 
             <!-- 2. Requisito -->
-            <td class="py-2 px-2 text-center align-middle">
+            <td class="py-2.5 px-2 text-center align-middle">
               <span
                 v-if="isRequired(type.slug)"
-                class="inline-flex rounded-full bg-rose-50 px-2 py-0.5 text-[10px] font-bold text-rose-700 border border-rose-200"
+                class="inline-flex rounded-full border border-rose-200 bg-rose-50 px-2.5 py-0.5 text-xs font-semibold text-rose-700"
               >
                 Obligatorio
               </span>
               <span
                 v-else
-                class="inline-flex rounded-full bg-slate-100 px-2 py-0.5 text-[10px] font-medium text-slate-500"
+                class="inline-flex rounded-full bg-slate-100 px-2.5 py-0.5 text-xs font-medium text-slate-600"
               >
                 Opcional
               </span>
             </td>
 
             <!-- 3. Archivo Actual o Nuevo -->
-            <td class="py-2 px-2 align-middle">
+            <td class="py-2.5 px-2 align-middle">
               <!-- Caso A: Nuevo archivo seleccionado en el navegador -->
-              <div v-if="getSelectedFiles(type.slug).length" class="flex items-center gap-1.5">
-                <span class="inline-flex h-6 w-6 shrink-0 items-center justify-center rounded bg-amber-100 text-amber-800 text-xs">
-                  <FontAwesomeIcon :icon="getFileIcon(getSelectedFiles(type.slug)[0].name, getSelectedFiles(type.slug)[0].type)" />
+              <div v-if="getSelectedFiles(type.slug).length" class="flex items-center gap-2">
+                <span class="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded bg-amber-100 text-amber-800 text-xs">
+                  <FontAwesomeIcon :icon="getFileIcon(getSelectedFiles(type.slug)[0].name, getSelectedFiles(type.slug)[0].type)" aria-hidden="true" />
                 </span>
                 <span class="truncate max-w-[200px] font-medium text-amber-900" :title="getSelectedFiles(type.slug)[0].name">
                   {{ getSelectedFiles(type.slug)[0].name }}
                 </span>
-                <span class="text-[10px] text-amber-700">
+                <span class="text-xs text-amber-700">
                   ({{ formatFileSize(getSelectedFiles(type.slug)[0].size) }})
                 </span>
-                <span class="rounded bg-amber-200 px-1 py-0.2 text-[9px] font-bold uppercase text-amber-900">
+                <span class="rounded bg-amber-200 px-1.5 py-0.5 text-xs font-semibold uppercase text-amber-900">
                   {{ getCurrentFiles(type.slug).length ? 'Reemplazo' : 'Nuevo' }}
                 </span>
               </div>
 
               <!-- Caso B: Archivo ya guardado vigente en el servidor -->
-              <div v-else-if="getCurrentFiles(type.slug).length" class="flex items-center gap-1.5">
-                <span class="inline-flex h-6 w-6 shrink-0 items-center justify-center rounded bg-emerald-100 text-emerald-800 text-xs">
-                  <FontAwesomeIcon :icon="getFileIcon(getCurrentFiles(type.slug)[0].original_name, getCurrentFiles(type.slug)[0].mime)" />
+              <div v-else-if="getCurrentFiles(type.slug).length" class="flex items-center gap-2">
+                <span class="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded bg-emerald-100 text-emerald-800 text-xs">
+                  <FontAwesomeIcon :icon="getFileIcon(getCurrentFiles(type.slug)[0].original_name, getCurrentFiles(type.slug)[0].mime)" aria-hidden="true" />
                 </span>
                 <span class="truncate max-w-[200px] font-medium text-slate-800" :title="getCurrentFiles(type.slug)[0].original_name">
                   {{ getCurrentFiles(type.slug)[0].original_name || type.label }}
                 </span>
-                <span class="text-[10px] text-slate-500">
+                <span class="text-xs text-slate-500">
                   ({{ formatFileSize(getCurrentFiles(type.slug)[0].size) }})
                 </span>
-                <span class="rounded bg-emerald-100 px-1 py-0.2 text-[9px] font-bold text-emerald-800">
+                <span class="rounded bg-emerald-100 px-1.5 py-0.5 text-xs font-semibold text-emerald-800">
                   Vigente
                 </span>
               </div>
 
               <!-- Caso C: Sin archivo -->
-              <div v-else class="text-slate-400 italic text-[11px]">
+              <div v-else class="text-slate-500 italic text-xs">
                 Sin archivo cargado
               </div>
             </td>
 
             <!-- 4. Acciones Compactas -->
-            <td class="py-2 pl-2 pr-3 text-right align-middle">
-              <div class="flex items-center justify-end gap-1">
+            <td class="py-2.5 pl-2 pr-3 text-right align-middle">
+              <div class="flex items-center justify-end gap-1.5">
                 <!-- Si hay nuevo archivo seleccionado -->
                 <template v-if="getSelectedFiles(type.slug).length">
                   <button
                     v-if="getSelectedFiles(type.slug)[0].type?.startsWith('image/') || getSelectedFiles(type.slug)[0].type === 'application/pdf'"
                     type="button"
-                    class="rounded border border-amber-300 bg-white px-2 py-1 text-[11px] font-medium text-amber-900 hover:bg-amber-50"
+                    class="inline-flex min-h-9 min-w-9 items-center justify-center rounded border border-amber-300 bg-white px-2.5 py-1.5 text-xs font-medium text-amber-900 hover:bg-amber-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-700"
                     title="Vista previa local"
+                    :aria-label="`Vista previa local de ${type.label}`"
                     @click="previewLocal(getSelectedFiles(type.slug)[0])"
                   >
-                    <FontAwesomeIcon :icon="['fas', 'eye']" />
+                    <FontAwesomeIcon :icon="['fas', 'eye']" aria-hidden="true" />
                   </button>
                   <button
                     v-if="!readOnly"
                     type="button"
-                    class="rounded border border-rose-200 bg-white px-2 py-1 text-[11px] font-medium text-rose-600 hover:bg-rose-50"
+                    class="inline-flex min-h-9 items-center gap-1 rounded border border-rose-200 bg-white px-2.5 py-1.5 text-xs font-medium text-rose-600 hover:bg-rose-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-600"
                     title="Descartar archivo"
                     @click="removeSelected(type.slug)"
                   >
-                    <FontAwesomeIcon :icon="['fas', 'xmark']" />
+                    <FontAwesomeIcon :icon="['fas', 'xmark']" aria-hidden="true" />
                     Quitar
                   </button>
                 </template>
@@ -303,23 +304,25 @@ watch(requiredComplete, (complete) => emit('required-complete', complete), { imm
                   <button
                     v-if="getCurrentFiles(type.slug)[0].preview_url"
                     type="button"
-                    class="rounded border border-slate-200 bg-white px-2 py-1 text-[11px] font-medium text-slate-700 hover:bg-slate-50"
+                    class="inline-flex min-h-9 min-w-9 items-center justify-center rounded border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-700"
                     title="Visualizar documento"
+                    :aria-label="`Visualizar ${type.label}`"
                     @click="emit('preview', getCurrentFiles(type.slug), 0)"
                   >
-                    <FontAwesomeIcon :icon="['fas', 'eye']" />
+                    <FontAwesomeIcon :icon="['fas', 'eye']" aria-hidden="true" />
                   </button>
                   <a
                     :href="getCurrentFiles(type.slug)[0].download_url || getCurrentFiles(type.slug)[0].url"
-                    class="rounded border border-slate-200 bg-white px-2 py-1 text-[11px] font-medium text-slate-700 hover:bg-slate-50"
+                    class="inline-flex min-h-9 min-w-9 items-center justify-center rounded border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-700"
                     title="Descargar archivo"
+                    :aria-label="`Descargar ${type.label}`"
                   >
-                    <FontAwesomeIcon :icon="['fas', 'download']" />
+                    <FontAwesomeIcon :icon="['fas', 'download']" aria-hidden="true" />
                   </a>
                   <button
                     v-if="!readOnly"
                     type="button"
-                    class="rounded border border-slate-200 bg-slate-50 px-2 py-1 text-[11px] font-semibold text-slate-700 hover:bg-slate-100"
+                    class="inline-flex min-h-9 items-center rounded border border-slate-200 bg-slate-50 px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-700"
                     @click="triggerBrowse(type.slug)"
                   >
                     Reemplazar
@@ -330,10 +333,10 @@ watch(requiredComplete, (complete) => emit('required-complete', complete), { imm
                 <template v-else-if="!readOnly">
                   <button
                     type="button"
-                    class="inline-flex items-center gap-1 rounded border border-slate-200 bg-white px-2.5 py-1 text-[11px] font-semibold text-slate-700 hover:bg-slate-50 hover:text-primary transition"
+                    class="inline-flex min-h-9 items-center gap-1.5 rounded border border-slate-300 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 transition hover:bg-slate-50 hover:text-sky-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-700"
                     @click="triggerBrowse(type.slug)"
                   >
-                    <FontAwesomeIcon :icon="['fas', 'cloud-arrow-up']" />
+                    <FontAwesomeIcon :icon="['fas', 'cloud-arrow-up']" aria-hidden="true" />
                     Adjuntar
                   </button>
                 </template>

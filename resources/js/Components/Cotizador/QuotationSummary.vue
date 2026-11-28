@@ -85,6 +85,13 @@ const ownerRows = computed(() =>
 const payerRows = computed(() =>
   personRows(props.quotation.payer, props.personConfigurations.payer)
 );
+const payerIsSameAsOwner = computed(() =>
+  Number(props.quotation.payer_id) === Number(props.quotation.owner_id)
+);
+
+const showDetailedPayer = computed(() =>
+  sectionEnabled('payer') || !payerIsSameAsOwner.value
+);
 
 const paymentRows = computed(() => [
   [
@@ -252,27 +259,31 @@ const creditRows = computed(() => {
 
 <template>
   <section>
-    <h2 class="mb-4 text-lg font-semibold text-blue-900">Resumen</h2>
+    <h2 class="mb-4 text-lg font-semibold text-sky-900">Resumen</h2>
 
-    <div class="space-y-5 text-xs text-blue-900 sm:text-sm">
+    <div class="space-y-5 text-xs text-slate-900 sm:text-sm">
       <SummaryBlock title="Datos del propietario" :rows="ownerRows" />
-      <SummaryBlock title="Datos del pagador" :rows="payerRows" />
+      <SummaryBlock v-if="showDetailedPayer" title="Datos del pagador" :rows="payerRows" />
+      <section v-else class="rounded-lg border border-slate-200 bg-white">
+        <h3 class="border-b border-slate-200 bg-slate-50 px-3 py-2 text-left font-semibold text-sky-900">Datos del pagador</h3>
+        <p class="px-3 py-2 text-slate-700">Mismo titular del seguro.</p>
+      </section>
       <SummaryBlock title="Datos de pago" :rows="paymentRows" />
 
-      <section v-if="sectionEnabled('plans') && selectedPlan">
-        <h3 class="border-b border-slate-200 pb-1 text-right font-semibold">Plan seleccionado</h3>
-        <div class="grid grid-cols-2 gap-x-4 bg-slate-50 px-3 py-2">
-          <span class="font-semibold">Plan</span><span>{{ selectedPlan.name }}</span>
-          <span class="font-semibold">Prima neta mensual</span><span>{{ formatPremium(selectedPlan.net_monthly_premium) }}</span>
-          <span class="font-semibold">Prima total mensual</span><span>{{ formatPremium(selectedPlan.total_monthly_premium) }}</span>
+      <section v-if="sectionEnabled('plans') && selectedPlan" class="rounded-lg border border-slate-200 bg-white">
+        <h3 class="border-b border-slate-200 bg-slate-50 px-3 py-2 text-left font-semibold text-sky-900">Plan seleccionado</h3>
+        <div class="grid grid-cols-2 gap-x-4 bg-white px-3 py-2">
+          <span class="font-semibold text-slate-600">Plan</span><span>{{ selectedPlan.name }}</span>
+          <span class="font-semibold text-slate-600">Prima neta mensual</span><span>{{ formatPremium(selectedPlan.net_monthly_premium) }}</span>
+          <span class="font-semibold text-slate-600">Prima total mensual</span><span class="font-semibold text-sky-900">{{ formatPremium(selectedPlan.total_monthly_premium) }}</span>
         </div>
-        <div v-if="selectedPlanCoverageRows.length" class="mt-2 overflow-x-auto">
+        <div v-if="selectedPlanCoverageRows.length" class="border-t border-slate-200 overflow-x-auto">
           <table class="min-w-full text-xs sm:text-sm">
             <tbody>
               <tr v-for="(row, index) in selectedPlanCoverageRows" :key="`${row.type}-${row.description}-${index}`"
                 :class="row.type === 'group' ? 'bg-slate-100 font-semibold' : (index % 2 === 0 ? 'bg-white' : 'bg-slate-50')">
-                <th class="px-3 py-1 text-left" :style="{ paddingLeft: `${12 + row.depth * 16}px` }">{{ row.description }}</th>
-                <td v-if="row.type !== 'group'" class="px-3 py-1 text-right">
+                <th class="px-3 py-1.5 text-left font-medium" :style="{ paddingLeft: `${12 + row.depth * 16}px` }">{{ row.description }}</th>
+                <td v-if="row.type !== 'group'" class="px-3 py-1.5 text-right">
                   {{ row.selectedValue?.display_value || (row.selectedValue?.amount !== null && row.selectedValue?.amount !== undefined ? formatPremium(row.selectedValue.amount) : '-') }}
                 </td>
               </tr>
@@ -281,8 +292,8 @@ const creditRows = computed(() => {
         </div>
       </section>
 
-      <section v-if="sectionEnabled('beneficiaries')">
-        <h3 class="border-b border-slate-200 pb-1 text-right font-semibold">Datos del Beneficiario</h3>
+      <section v-if="sectionEnabled('beneficiaries')" class="rounded-lg border border-slate-200 bg-white">
+        <h3 class="border-b border-slate-200 bg-slate-50 px-3 py-2 text-left font-semibold text-sky-900">Datos del Beneficiario</h3>
         <div v-if="beneficiaries.length" class="overflow-x-auto">
           <table class="min-w-full text-xs sm:text-sm">
             <tbody>
@@ -326,19 +337,19 @@ const creditRows = computed(() => {
         </div>
       </section>
 
-      <section v-if="sectionEnabled('insurability')">
-        <h3 class="border-b border-slate-200 pb-1 text-right font-semibold">Asegurabilidad</h3>
-        <p class="px-3 py-2 text-right text-blue-900">{{ insurabilityQuestion }}</p>
-        <div class="bg-slate-50 px-3 py-2 text-center font-semibold">
-          Respuesta {{ hasInsurabilityConditions ? 'S' : 'N' }}
+      <section v-if="sectionEnabled('insurability')" class="rounded-lg border border-slate-200 bg-white">
+        <h3 class="border-b border-slate-200 bg-slate-50 px-3 py-2 text-left font-semibold text-sky-900">Asegurabilidad</h3>
+        <p class="px-3 py-2 text-left text-slate-700">{{ insurabilityQuestion }}</p>
+        <div class="border-t border-slate-100 bg-slate-50 px-3 py-2 text-left font-semibold text-slate-900">
+          Respuesta: {{ yesNo(hasInsurabilityConditions) }}
         </div>
         <template v-if="hasInsurabilityConditions">
           <div v-for="(detail, index) in insurabilityDetails" :key="detail.id ?? index"
-            class="grid grid-cols-[minmax(9rem,0.8fr)_minmax(0,1.2fr)] gap-x-2 px-3 py-2 md:grid-cols-[minmax(10rem,0.7fr)_minmax(0,1.3fr)]"
+            class="grid grid-cols-[minmax(9rem,0.8fr)_minmax(0,1.2fr)] gap-x-2 border-t border-slate-100 px-3 py-2 md:grid-cols-[minmax(10rem,0.7fr)_minmax(0,1.3fr)]"
             :class="index % 2 === 0 ? 'bg-white' : 'bg-slate-50'">
-            <span class="font-semibold">Enfermedades</span><span>{{ display(detail.condition_description) }}</span>
-            <span class="font-semibold">Médicos</span><span>{{ display(detail.doctor_name) }}</span>
-            <span class="font-semibold">Fechas Diagnósticos</span><span>{{ display(detail.diagnosis_date) }}</span>
+            <span class="font-semibold text-slate-600">Enfermedad o condición</span><span>{{ display(detail.condition_description) }}</span>
+            <span class="font-semibold text-slate-600">Médico tratante</span><span>{{ display(detail.doctor_name) }}</span>
+            <span class="font-semibold text-slate-600">Fecha de diagnóstico</span><span>{{ display(detail.diagnosis_date) }}</span>
           </div>
         </template>
       </section>
@@ -349,8 +360,8 @@ const creditRows = computed(() => {
         :rows="vehicleRows"
       />
 
-      <section v-if="sectionEnabled('vehicle')">
-        <h3 class="border-b border-slate-200 pb-1 text-right font-semibold">Accesorios</h3>
+      <section v-if="sectionEnabled('vehicle')" class="rounded-lg border border-slate-200 bg-white">
+        <h3 class="border-b border-slate-200 bg-slate-50 px-3 py-2 text-left font-semibold text-sky-900">Accesorios</h3>
         <div class="grid grid-cols-[minmax(0,1fr)_8rem] bg-slate-100 px-3 py-1 font-semibold">
           <span>Nombre</span>
           <span class="text-right">Monto</span>
@@ -372,8 +383,8 @@ const creditRows = computed(() => {
         </div>
       </section>
 
-      <section v-if="sectionEnabled('credit')">
-        <h3 class="border-b border-slate-200 pb-1 text-right font-semibold">
+      <section v-if="sectionEnabled('credit')" class="rounded-lg border border-slate-200 bg-white">
+        <h3 class="border-b border-slate-200 bg-slate-50 px-3 py-2 text-left font-semibold text-sky-900">
           Información del crédito
         </h3>
 

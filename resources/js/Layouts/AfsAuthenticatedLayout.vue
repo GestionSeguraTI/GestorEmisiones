@@ -1,5 +1,5 @@
 <script setup>
-import { computed, onMounted, ref } from 'vue';
+import { computed, onBeforeUnmount, onMounted, ref } from 'vue';
 import { Head, Link, router, usePage } from '@inertiajs/vue3';
 
 defineProps({ title: { type: String, default: 'AFS' } });
@@ -14,9 +14,29 @@ const canUseCotizador = computed(() =>
 const menuOpen = ref(false);
 const afsOpen = ref(true);
 const sidebarCollapsed = ref(false);
+const userMenuRef = ref(null);
+
+function handleDocumentClick(event) {
+  if (userMenuRef.value?.open && !userMenuRef.value.contains(event.target)) {
+    userMenuRef.value.open = false;
+  }
+}
+
+function handleDocumentKeydown(event) {
+  if (event.key !== 'Escape') return;
+  if (userMenuRef.value?.open) userMenuRef.value.open = false;
+  if (menuOpen.value) menuOpen.value = false;
+}
 
 onMounted(() => {
   sidebarCollapsed.value = localStorage.getItem('afsSidebarCollapsed') === '1';
+  document.addEventListener('click', handleDocumentClick);
+  window.addEventListener('keydown', handleDocumentKeydown);
+});
+
+onBeforeUnmount(() => {
+  document.removeEventListener('click', handleDocumentClick);
+  window.removeEventListener('keydown', handleDocumentKeydown);
 });
 
 const afsMenuItems = computed(() => {
@@ -25,7 +45,7 @@ const afsMenuItems = computed(() => {
   if (canUseCotizador.value) {
     items.push(
       { label: 'Cotizadores AFS', route: route('cotizadores.index'), active: 'cotizadores.index', icon: 'clipboard' },
-      { label: 'Cotizar', route: route('cotizadores.product.index', { product: 'VC_9900179' }), active: 'cotizadores.product.*', icon: 'clipboard' },
+      { label: 'Cotizar', route: route('cotizadores.product.index', { product: 'VC_9900179' }), active: 'cotizadores.product.*', icon: 'calculator' },
       { label: 'Historial de ventas AFS', route: route('cotizadores.credivehiculos.history.index'), active: 'cotizadores.credivehiculos.history.*', icon: 'history' },
       { label: 'Cobros', route: route('cotizadores.afs-collections.index'), active: 'cotizadores.afs-collections.*', icon: 'money' },
     );
@@ -155,6 +175,7 @@ function logout() {
               @click="closeMobileMenu"
             >
               <svg v-if="item.icon === 'clipboard'" viewBox="0 0 24 24" class="h-4 w-4 shrink-0" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" d="M9 5H6a2 2 0 0 0-2 2v13h16V7a2 2 0 0 0-2-2h-3M9 5a2 2 0 0 1 2-2h2a2 2 0 0 1 2 2v2H9zM8 12h8M8 16h8" /></svg>
+              <svg v-else-if="item.icon === 'calculator'" viewBox="0 0 24 24" class="h-4 w-4 shrink-0" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" d="M6 3h12a1 1 0 0 1 1 1v16a1 1 0 0 1-1 1H6a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1Zm2 4h8v3H8V7Zm0 6h2m4 0h2m-8 3h2m4 0h2m-8 3h2m4 0h2" /></svg>
               <svg v-else-if="item.icon === 'history'" viewBox="0 0 24 24" class="h-4 w-4 shrink-0" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" d="M3 12a9 9 0 1 0 2.64-6.36L3 8m0-5v5h5m4-1v5l3 2" /></svg>
               <svg v-else-if="item.icon === 'money'" viewBox="0 0 24 24" class="h-4 w-4 shrink-0" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" d="M3 7h18v12H3zM3 10h18M7 15h4m7 0h.01M7 4h14" /></svg>
               <svg v-else viewBox="0 0 24 24" class="h-4 w-4 shrink-0" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" d="M3 21h18M5 21V8l7-5 7 5v13M9 21v-6h6v6M8 10h.01M12 10h.01M16 10h.01" /></svg>
@@ -166,20 +187,23 @@ function logout() {
     </aside>
 
     <div class="min-h-screen min-w-0 flex-1 md:flex md:flex-col">
-      <header class="flex h-16 shrink-0 items-center justify-between border-b border-slate-200 bg-white px-4 sm:px-6">
+      <header class="flex h-16 shrink-0 items-center justify-between gap-2 border-b border-slate-200 bg-white px-4 sm:px-6">
         <div class="flex min-w-0 items-center">
-          <button type="button" class="mr-3 rounded-lg p-2 text-slate-600 hover:bg-slate-100 md:hidden" aria-label="Abrir menú" @click="menuOpen = true">
+          <button type="button" class="mr-2.5 rounded-lg p-2 text-slate-600 hover:bg-slate-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-700 md:hidden" aria-label="Abrir menú" @click="menuOpen = true">
             <svg viewBox="0 0 24 24" class="h-6 w-6" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path stroke-linecap="round" d="M4 6h16M4 12h16M4 18h16" /></svg>
           </button>
-          <span class="truncate text-sm font-semibold text-slate-700">Austro Financial Services</span>
+          <span class="truncate text-sm font-semibold text-slate-700">
+            <span class="sm:hidden">AFS</span>
+            <span class="hidden sm:inline">Austro Financial Services</span>
+          </span>
         </div>
-        <details class="relative ml-3 shrink-0 text-sm">
+        <details ref="userMenuRef" class="relative ml-2 shrink-0 text-sm">
           <summary class="flex cursor-pointer list-none items-center gap-2 rounded-lg px-3 py-2 font-medium text-slate-700 hover:bg-slate-100 focus:outline-none focus-visible:ring-2 focus-visible:ring-sky-700">
-            <span class="max-w-48 truncate">{{ user?.name }}</span>
+            <span class="max-w-36 truncate sm:max-w-48">{{ user?.name }}</span>
             <svg viewBox="0 0 20 20" class="h-4 w-4 shrink-0 text-slate-500" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" d="m5 7.5 5 5 5-5" /></svg>
           </summary>
           <div class="absolute right-0 z-30 mt-2 w-48 overflow-hidden rounded-lg border border-slate-200 bg-white py-1 shadow-lg">
-            <button type="button" class="w-full px-4 py-2 text-left text-sm text-slate-700 hover:bg-slate-100" @click="logout">
+            <button type="button" class="w-full px-4 py-2 text-left text-sm text-slate-700 hover:bg-slate-100 focus-visible:bg-slate-100 focus-visible:outline-none" @click="logout">
               Cerrar sesión
             </button>
           </div>

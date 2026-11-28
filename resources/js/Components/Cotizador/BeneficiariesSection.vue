@@ -36,6 +36,7 @@ const blankBeneficiary = () => ({
 
 const editorOpen = ref(false);
 const editingIndex = ref(null);
+const confirmingRemoveIndex = ref(null);
 const draft = ref(blankBeneficiary());
 const personForm = ref(null);
 const lookupState = ref({ status: null, message: null });
@@ -58,6 +59,7 @@ const participationError = computed(() =>
 
 const openNew = () => {
   if (props.disabled || beneficiaries.value.length >= props.maxCount) return;
+  confirmingRemoveIndex.value = null;
   editingIndex.value = null;
   draft.value = blankBeneficiary();
   lookupState.value = { status: null, message: null };
@@ -67,6 +69,7 @@ const openNew = () => {
 
 const editBeneficiary = (index) => {
   if (props.disabled) return;
+  confirmingRemoveIndex.value = null;
   editingIndex.value = index;
   draft.value = {
     ...blankBeneficiary(),
@@ -162,6 +165,7 @@ const saveDraft = () => {
 const removeBeneficiary = (index) => {
   if (props.disabled) return;
   beneficiaries.value = beneficiaries.value.filter((_, itemIndex) => itemIndex !== index);
+  confirmingRemoveIndex.value = null;
   if (editingIndex.value === index) closeEditor();
   totalError.value = '';
 };
@@ -179,21 +183,21 @@ const validate = () => {
   return totalError.value === '';
 };
 
-defineExpose({ validate });
+defineExpose({ validate, hasOpenEditor: () => editorOpen.value });
 </script>
 
 <template>
-  <section class="space-y-4 rounded-lg border border-slate-200 p-4">
+  <section class="space-y-4 rounded-xl border border-slate-200 p-4 sm:p-5">
     <div class="flex flex-wrap items-start justify-between gap-3 border-b border-slate-200 pb-3">
       <div>
-        <h2 class="text-lg font-semibold text-blue-900">Datos del Beneficiario</h2>
+        <h2 class="text-lg font-semibold text-sky-900">Datos del Beneficiario</h2>
         <p class="mt-1 text-sm text-slate-600">
           Máximo {{ maxCount }} beneficiarios. La participación total debe sumar 100%.
         </p>
       </div>
       <button
         type="button"
-        class="rounded-lg bg-blue-900 px-4 py-2 text-sm font-medium text-white transition hover:bg-blue-800 disabled:cursor-not-allowed disabled:opacity-50"
+        class="inline-flex min-h-10 items-center justify-center rounded-lg bg-sky-700 px-4 py-2 text-sm font-semibold text-white shadow-sm transition hover:bg-sky-800 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-700 focus-visible:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-50"
         :disabled="disabled || beneficiaries.length >= maxCount"
         @click="openNew"
       >
@@ -253,10 +257,10 @@ defineExpose({ validate });
       <p v-if="draftError" class="text-sm text-red-600">{{ draftError }}</p>
 
       <div class="flex justify-end gap-2">
-        <button type="button" class="rounded-lg border border-slate-300 bg-white px-4 py-2 text-sm" @click="closeEditor">
+        <button type="button" class="rounded-lg border border-slate-300 bg-white px-4 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-700 focus-visible:ring-offset-2" @click="closeEditor">
           Cancelar
         </button>
-        <button type="button" class="rounded-lg bg-blue-900 px-4 py-2 text-sm font-medium text-white" @click="saveDraft">
+        <button type="button" class="rounded-lg bg-sky-700 px-4 py-2 text-sm font-semibold text-white hover:bg-sky-800 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-700 focus-visible:ring-offset-2" @click="saveDraft">
           Guardar
         </button>
       </div>
@@ -265,7 +269,7 @@ defineExpose({ validate });
     <p v-if="totalError" class="text-sm text-red-600">{{ totalError }}</p>
     <p v-if="errors.beneficiaries" class="text-sm text-red-600">{{ errors.beneficiaries }}</p>
 
-    <div v-if="beneficiaries.length" class="overflow-x-auto rounded border border-slate-200">
+    <div v-if="beneficiaries.length" class="overflow-x-auto rounded-lg border border-slate-200">
       <table class="min-w-full text-xs text-slate-800 sm:text-sm">
         <thead class="bg-slate-50 text-left">
           <tr>
@@ -288,15 +292,25 @@ defineExpose({ validate });
             <td class="px-3 py-2">{{ beneficiary.kinship }}</td>
             <td class="px-3 py-2 text-right">{{ Number(beneficiary.participation_percentage || 0).toFixed(2) }}%</td>
             <td class="whitespace-nowrap px-3 py-2 text-right">
-              <button type="button" class="mr-2 text-sky-700 hover:underline" :disabled="disabled" @click="editBeneficiary(index)">Editar</button>
-              <button type="button" class="text-red-700 hover:underline" :disabled="disabled" @click="removeBeneficiary(index)">Eliminar</button>
+              <template v-if="confirmingRemoveIndex === index">
+                <span class="mr-2 text-xs text-slate-600">¿Eliminar?</span>
+                <button type="button" class="mr-2 font-semibold text-red-700 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-red-600" :disabled="disabled" @click="removeBeneficiary(index)">Sí</button>
+                <button type="button" class="text-slate-600 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-700" :disabled="disabled" @click="confirmingRemoveIndex = null">No</button>
+              </template>
+              <template v-else>
+                <button type="button" class="mr-3 font-medium text-sky-700 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-700" :disabled="disabled" @click="editBeneficiary(index)">Editar</button>
+                <button type="button" class="font-medium text-red-700 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-red-600" :disabled="disabled" @click="confirmingRemoveIndex = index">Eliminar</button>
+              </template>
             </td>
           </tr>
         </tbody>
       </table>
     </div>
+    <p v-else-if="!editorOpen" class="rounded-lg border border-dashed border-slate-200 bg-slate-50/70 px-4 py-3 text-sm text-slate-600">
+      No hay beneficiarios registrados. Puedes agregar hasta {{ maxCount }} beneficiarios si lo deseas.
+    </p>
 
-    <div class="flex justify-end gap-8 border-t border-slate-200 bg-slate-50 px-3 py-2 text-sm font-semibold text-blue-900">
+    <div class="flex justify-end gap-8 border-t border-slate-200 bg-slate-50 px-3 py-2 text-sm font-semibold text-sky-900">
       <span>Participación {{ totalParticipation.toFixed(2) }}%</span>
       <span>Cuántos {{ beneficiaries.length }}</span>
     </div>

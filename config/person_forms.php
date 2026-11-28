@@ -44,7 +44,7 @@ $payerFields = [
         'type'       => 'date',
         'break' => 'after',
         'validation' => [
-            'hint'    => 'Ej: 30/12/1900',
+            'hint'    => 'Edad máxima permitida: 60 años.',
             'message' => 'La fecha de nacimiento no puede corresponder a una persona mayor de 60 años.',
         ],
     ],
@@ -128,7 +128,7 @@ $clientFields = [
         'type'       => 'date',
         'validation' => [
                     'max_age' => 60,
-                    'hint'    => 'Ej: 30/12/1900 Edad máxima: 60 año(s).',
+                    'hint'    => 'Edad máxima permitida: 60 años.',
                     'message' => 'La fecha de nacimiento no puede corresponder a una persona mayor de 60 años.',
                 ],
     ],

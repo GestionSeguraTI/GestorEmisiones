@@ -17,14 +17,13 @@
 
 .Vue-Toastification__toast.sggs-toast {
   min-width: 264px;
-  max-width: 336px;
-  min-height: 34px;
-  padding: 8px 12px;
+  max-width: 380px;
+  min-height: 40px;
+  padding: 10px 14px;
   border-radius: 8px;
-  font-size: 6px;
+  font-size: 0.875rem;
   font-weight: 600;
-  top: 54px;
-  line-height: 1.2;
+  line-height: 1.4;
 }
 
 .Vue-Toastification__toast--success.sggs-toast {

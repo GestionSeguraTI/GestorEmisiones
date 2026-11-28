@@ -119,7 +119,7 @@ const isOlderThanMaxAge = (value, maxAge) => {
   const minimumDate = new Date(today);
   minimumDate.setFullYear(minimumDate.getFullYear() - Number(maxAge));
 
-  return birthDate <= minimumDate;
+  return birthDate < minimumDate;
 };
 
 const validateField = (field, value = normalizedValue(field), complete = false) => {
@@ -172,8 +172,12 @@ const updateField = (field, value) => {
 };
 
 const handleFieldBlur = (field) => {
-  validateField(field, normalizedValue(field), true);
-  if (field === 'identification') handleLookup();
+  const value = normalizedValue(field);
+  // Evita validación prematura de obligatoriedad al recorrer campos vacíos con Tab.
+  validateField(field, value, false);
+  if (field === 'identification' && String(value).trim() !== '') {
+    handleLookup();
+  }
 };
 
 const validate = () => {
@@ -245,14 +249,15 @@ watchEffect(() => {
   }
 });
 
-const inputClass = (field) => [
-  'mt-1 block w-full rounded-lg border px-3 py-2 text-sm shadow-sm transition focus:border-sky-500 focus:ring-sky-500 disabled:bg-slate-100 disabled:text-slate-500',
+const inputClass = (field, extraMargin = true) => [
+  extraMargin ? 'mt-1' : '',
+  'block w-full rounded-lg border px-3 py-2 text-sm shadow-sm transition focus:border-sky-500 focus:ring-sky-500 disabled:bg-slate-100 disabled:text-slate-500',
   fieldError(field) ? 'border-red-300 text-red-900' : 'border-slate-300 text-slate-900',
 ];
 
 const fieldWrapperClass = (field) => [
-  fieldConfig(field).wide === true ? 'md:col-span-2' : 'md:col-span-1',
-  fieldConfig(field).break === 'before' ? 'md:col-start-1' : '',
+  fieldConfig(field).wide === true ? 'lg:col-span-2' : 'lg:col-span-1',
+  fieldConfig(field).break === 'before' ? 'lg:col-start-1' : '',
 ];
 
 const handleLookup = () => {
@@ -306,12 +311,12 @@ defineExpose({ validate });
 </script>
 
 <template>
-  <section>
+  <section class="rounded-xl border border-slate-200 p-4 sm:p-5">
     <div class="mb-4 border-b border-slate-200 pb-3">
-      <h2 class="mb-4 text-lg font-semibold text-blue-900">{{ configuration.title }}</h2>
+      <h2 class="text-lg font-semibold text-sky-900">{{ configuration.title }}</h2>
     </div>
 
-    <div class="grid grid-cols-1 gap-4 md:grid-cols-2">
+    <div class="grid grid-cols-1 gap-4 lg:grid-cols-2">
       <template v-for="field in visibleFields" :key="field">
         <div :class="fieldWrapperClass(field)">
           <label :for="fieldId(field)" class="text-sm font-medium text-slate-700">
@@ -319,23 +324,25 @@ defineExpose({ validate });
           <span v-if="isRequired(field)" class="text-red-600">*</span>
           </label>
 
-        <div v-if="field === 'identification'" class="mt-1 flex gap-2">
+        <div v-if="field === 'identification'" class="mt-1 flex items-stretch gap-2">
           <input
             :id="fieldId(field)"
             :value="normalizedValue(field)"
             :required="isRequired(field)"
             :disabled="disabled"
             type="text"
-            :class="inputClass(field)"
+            :class="inputClass(field, false)"
             :aria-invalid="Boolean(fieldError(field))"
             :aria-describedby="fieldError(field) ? errorId(field) : undefined"
+            v-bind="validationAttributes(field)"
             @input="updateField(field, $event.target.value)"
             @blur="handleFieldBlur(field)"
+            @keydown.enter.prevent="handleLookup"
           />
 
           <button
             type="button"
-            class="mt-0 inline-flex shrink-0 items-center justify-center rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm font-medium text-slate-700 shadow-sm transition hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-60"
+            class="inline-flex shrink-0 items-center justify-center rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm font-medium text-slate-700 shadow-sm transition hover:bg-slate-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-700 focus-visible:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-60"
             :disabled="disabled || !model.identification"
             @click="handleLookup"
           >
@@ -418,7 +425,7 @@ defineExpose({ validate });
         </div>
         <div
           v-if="fieldConfig(field).break === 'after'"
-          class="hidden md:col-span-2 md:block"
+          class="hidden lg:col-span-2 lg:block"
           aria-hidden="true"
         />
       </template>

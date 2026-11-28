@@ -1,5 +1,5 @@
 <script setup>
-import { computed, nextTick, onMounted, reactive, ref, watch } from 'vue';
+import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue';
 
 import { Head, Link, router, useForm, usePage } from '@inertiajs/vue3';
 import axios from 'axios';
@@ -289,6 +289,30 @@ let chassisCheckSequence = 0;
 const tabs = computed(() => props.formConfiguration.tabs ?? []);
 const activeTab = ref(tabs.value[0]?.key ?? null);
 const tabNavigation = ref(null);
+const tabButtonRefs = ref([]);
+const errorSummaryRef = ref(null);
+const validationSummaryMessage = ref('');
+const dismissedFlashKey = ref('');
+const duplicateModalRef = ref(null);
+let previousModalFocus = null;
+
+const flashSuccess = computed(() => {
+  const message = page.props.flash?.success ?? '';
+  return message && dismissedFlashKey.value !== `success:${message}` ? message : '';
+});
+
+const flashError = computed(() => {
+  const message = page.props.flash?.error ?? '';
+  return message && dismissedFlashKey.value !== `error:${message}` ? message : '';
+});
+
+watch(
+  () => [page.props.flash?.success, page.props.flash?.error],
+  () => {
+    dismissedFlashKey.value = '';
+  }
+);
+
 const activeTabConfiguration = computed(() =>
   tabs.value.find((tab) => tab.key === activeTab.value)
 );
@@ -302,13 +326,56 @@ const configuredSections = computed(() =>
 );
 const sectionConfigured = (sectionKey) => configuredSections.value.has(sectionKey);
 const amortizationEnabled = computed(() => sectionConfigured('amortization'));
+
+const isTabCompleted = (tabKey) => {
+  if (tabKey === 'initial') return quotationSaved.value;
+  if (tabKey === 'vehicle') return vehicleSaved.value;
+  if (tabKey === 'plans') return Boolean(props.quotation?.plan_id);
+  if (tabKey === 'summary') return Boolean(siseState.value?.sent);
+  return false;
+};
+
+const confirmPendingBeneficiaryDraft = (targetTabKey) => {
+  if (
+    activeTab.value === 'initial'
+    && targetTabKey !== 'initial'
+    && beneficiariesSection.value?.hasOpenEditor?.()
+  ) {
+    return window.confirm('Tienes un beneficiario sin guardar en edición. Si cambias de paso se perderá ese borrador. ¿Deseas continuar?');
+  }
+  return true;
+};
+
 const activateTab = async (tabKey) => {
   if (activeTab.value === tabKey) return;
+  if (!confirmPendingBeneficiaryDraft(tabKey)) return;
 
+  validationSummaryMessage.value = '';
   activeTab.value = tabKey;
   await nextTick();
   tabNavigation.value?.scrollIntoView({ behavior: 'smooth', block: 'start' });
 };
+
+const handleTabKeydown = (event, index) => {
+  const enabledIndices = tabs.value
+    .map((tab, idx) => (canOpenTab(tab.key) ? idx : -1))
+    .filter((idx) => idx !== -1);
+  if (!enabledIndices.length) return;
+
+  const pos = enabledIndices.indexOf(index);
+  let targetIndex = null;
+  if (event.key === 'ArrowRight') targetIndex = enabledIndices[(pos + 1) % enabledIndices.length];
+  else if (event.key === 'ArrowLeft') targetIndex = enabledIndices[(pos - 1 + enabledIndices.length) % enabledIndices.length];
+  else if (event.key === 'Home') targetIndex = enabledIndices[0];
+  else if (event.key === 'End') targetIndex = enabledIndices[enabledIndices.length - 1];
+
+  if (targetIndex !== null) {
+    event.preventDefault();
+    tabButtonRefs.value[targetIndex]?.focus();
+    activateTab(tabs.value[targetIndex].key);
+  }
+};
+
 const activatePreviousTab = () => {
   const currentIndex = tabs.value.findIndex((tab) => tab.key === activeTab.value);
 
@@ -325,6 +392,87 @@ const activateNextTab = () => {
   }
 };
 const quotationSaved = computed(() => Boolean(props.quotation?.id));
+const dirtyTabTarget = computed(() => {
+  if (form.isDirty) return { key: 'initial', label: 'Datos iniciales' };
+  if (vehicleForm.isDirty && sectionConfigured('vehicle')) return { key: 'vehicle', label: 'Vehículo' };
+  if (planForm.isDirty || Number(planForm.plan_id) !== Number(props.quotation?.plan_id)) {
+    return { key: 'plans', label: 'Planes' };
+  }
+  return null;
+});
+
+const ownerFullName = computed(() =>
+  [
+    props.quotation?.owner?.first_name,
+    props.quotation?.owner?.middle_name,
+    props.quotation?.owner?.first_surname,
+    props.quotation?.owner?.second_surname,
+  ].filter(Boolean).join(' ')
+);
+
+const confirmLeaveToIndex = (event) => {
+  if ((form.isDirty || planForm.isDirty || vehicleForm.isDirty) && !isReadOnly.value) {
+    if (!window.confirm('Tienes cambios sin guardar. ¿Deseas salir sin guardar?')) {
+      event.preventDefault();
+    }
+  }
+};
+
+const handleFormKeydown = (event) => {
+  const tag = event.target?.tagName?.toLowerCase();
+  if (tag === 'textarea' || tag === 'button') return;
+  if (tag === 'input') {
+    event.preventDefault();
+  }
+};
+
+const focusValidationError = async (message) => {
+  validationSummaryMessage.value = message;
+  await nextTick();
+  errorSummaryRef.value?.focus();
+  errorSummaryRef.value?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+};
+
+const scrollToFirstInvalidField = () => {
+  const firstInvalid = document.querySelector('[aria-invalid="true"]');
+  if (firstInvalid) {
+    firstInvalid.focus?.();
+    firstInvalid.scrollIntoView({ behavior: 'smooth', block: 'center' });
+  }
+};
+
+watch(duplicateConflict, async (conflict) => {
+  if (conflict) {
+    previousModalFocus = document.activeElement;
+    await nextTick();
+    const firstFocusable = duplicateModalRef.value?.querySelector('button:not([disabled])');
+    firstFocusable?.focus();
+    return;
+  }
+  previousModalFocus?.focus?.();
+  previousModalFocus = null;
+});
+
+const handleDuplicateModalKeydown = (event) => {
+  if (!duplicateConflict.value) return;
+  if (event.key === 'Escape' && duplicateConflict.value.status === 'blocked') {
+    closeDuplicateConflict();
+    return;
+  }
+  if (event.key === 'Tab' && duplicateModalRef.value) {
+    const focusables = duplicateModalRef.value.querySelectorAll('button:not([disabled])');
+    if (!focusables.length) return;
+    const first = focusables[0];
+    const last = focusables[focusables.length - 1];
+    if (event.shiftKey && document.activeElement === first) {
+      event.preventDefault();
+      last.focus();
+    } else if (!event.shiftKey && document.activeElement === last) {
+      event.preventDefault();
+      first.focus();
+    }
+  }
+};
 const vehicleSaved = computed(() => Boolean(props.quotation?.vehicle?.id));
 const isReadOnly = computed(() =>
   (props.lifecycleConfiguration.read_only_statuses ?? []).includes(props.quotation?.status?.slug)
@@ -831,12 +979,23 @@ const validateInitialPeople = () => {
 };
 
 const submitInitial = () => {
-  if (!validateInitialPeople()) return;
-  if (sectionEnabled('initial', 'beneficiaries') && !beneficiariesSection.value?.validate()) return;
-  if (sectionEnabled('initial', 'insurability') && !insurabilitySection.value?.validate()) return;
+  validationSummaryMessage.value = '';
+  if (!validateInitialPeople()) {
+    focusValidationError('Revisa los campos obligatorios o con formato inválido en Datos iniciales antes de continuar.');
+    return;
+  }
+  if (sectionEnabled('initial', 'beneficiaries') && !beneficiariesSection.value?.validate()) {
+    focusValidationError('Revisa la sección Datos del Beneficiario antes de continuar.');
+    return;
+  }
+  if (sectionEnabled('initial', 'insurability') && !insurabilitySection.value?.validate()) {
+    focusValidationError('Completa los datos requeridos en Asegurabilidad antes de continuar.');
+    return;
+  }
   const options = {
     preserveScroll: true,
     onSuccess: activateNextTab,
+    onError: () => focusValidationError('El servidor reportó observaciones de validación. Revisa los campos marcados.'),
   };
 
   if (props.quotation?.id) {
@@ -956,6 +1115,7 @@ const submitActiveTab = () => {
 };
 
 onMounted(() => {
+  window.addEventListener('keydown', handleDuplicateModalKeydown);
   loadClientDependentCities('owner');
 
   if (!form.payer_is_owner) {
@@ -965,6 +1125,10 @@ onMounted(() => {
   loadVehicleModels(vehicleForm.brand_id);
   loadVehicleCities(vehicleForm.province_id);
   loadCreditCities(vehicleForm.credit.province_id);
+});
+
+onBeforeUnmount(() => {
+  window.removeEventListener('keydown', handleDuplicateModalKeydown);
 });
 </script>
 
@@ -976,34 +1140,123 @@ onMounted(() => {
       <div class="mb-6 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
         <div>
           <h1 class="text-2xl font-semibold text-slate-900">{{ product.name }}</h1>
-          <p class="mt-1 text-sm text-slate-600">Cotizador {{ product.identifier }}</p>
+          <div class="mt-1 flex flex-wrap items-center gap-2 text-sm text-slate-600">
+            <span>Cotizador {{ product.identifier }}</span>
+            <template v-if="quotation?.id">
+              <span aria-hidden="true">·</span>
+              <span class="font-medium text-slate-800">Cotización #{{ quotation.id }}</span>
+              <span
+                v-if="quotation?.status?.description"
+                class="inline-flex items-center rounded-full px-2.5 py-0.5 text-xs font-semibold"
+                :class="
+                  isReadOnly
+                    ? 'bg-slate-200 text-slate-800'
+                    : 'bg-sky-100 text-sky-900'
+                "
+              >
+                {{ quotation.status.description }}
+              </span>
+              <span v-if="ownerFullName" class="text-slate-600">· {{ ownerFullName }}</span>
+            </template>
+          </div>
         </div>
 
         <Link
           :href="cotizadorRoute('cotizadores.index')"
-          class="inline-flex items-center justify-center rounded-lg border border-slate-200 bg-white px-4 py-2 text-sm font-medium text-slate-700 shadow-sm transition hover:bg-slate-50"
+          class="inline-flex items-center justify-center rounded-lg border border-slate-200 bg-white px-4 py-2 text-sm font-medium text-slate-700 shadow-sm transition hover:bg-slate-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-700 focus-visible:ring-offset-2"
+          @click="confirmLeaveToIndex"
         >
-          <FontAwesomeIcon :icon="['fas', 'chevron-left']" class="mr-2 text-xs" />
+          <FontAwesomeIcon :icon="['fas', 'chevron-left']" class="mr-2 text-xs" aria-hidden="true" />
           Volver
         </Link>
       </div>
 
+      <div
+        v-if="flashSuccess"
+        role="status"
+        class="mb-4 flex items-center justify-between gap-3 rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-900"
+      >
+        <div class="flex items-center gap-2">
+          <FontAwesomeIcon :icon="['fas', 'circle-check']" class="shrink-0 text-emerald-700" aria-hidden="true" />
+          <span>{{ flashSuccess }}</span>
+        </div>
+        <button
+          type="button"
+          class="rounded p-1 text-emerald-700 hover:bg-emerald-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-700"
+          aria-label="Cerrar notificación"
+          @click="dismissedFlashKey = `success:${flashSuccess}`"
+        >
+          <FontAwesomeIcon :icon="['fas', 'xmark']" aria-hidden="true" />
+        </button>
+      </div>
+
+      <div
+        v-if="flashError"
+        role="alert"
+        class="mb-4 flex items-center justify-between gap-3 rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-900"
+      >
+        <div class="flex items-center gap-2">
+          <FontAwesomeIcon :icon="['fas', 'circle-exclamation']" class="shrink-0 text-red-700" aria-hidden="true" />
+          <span>{{ flashError }}</span>
+        </div>
+        <button
+          type="button"
+          class="rounded p-1 text-red-700 hover:bg-red-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-red-700"
+          aria-label="Cerrar alerta"
+          @click="dismissedFlashKey = `error:${flashError}`"
+        >
+          <FontAwesomeIcon :icon="['fas', 'xmark']" aria-hidden="true" />
+        </button>
+      </div>
+
+      <div
+        v-if="isReadOnly"
+        role="status"
+        class="mb-4 rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900"
+      >
+        Esta cotización se encuentra en estado <strong>{{ quotation?.status?.description ?? quotation?.status?.slug }}</strong> y es de solo lectura.
+      </div>
+
       <div ref="tabNavigation" class="mb-4 scroll-mt-4 overflow-x-auto">
-        <div class="flex min-w-max gap-2 border-b border-slate-200">
+        <div
+          class="flex min-w-max gap-2 border-b border-slate-200"
+          role="tablist"
+          aria-label="Pasos de cotización"
+        >
           <button
-            v-for="tab in tabs"
+            v-for="(tab, tabIndex) in tabs"
             :key="tab.key"
+            :ref="(el) => { if (el) tabButtonRefs[tabIndex] = el; }"
+            :id="`tab-${tab.key}`"
             type="button"
-            class="border-b-2 px-4 py-3 text-sm font-medium transition"
+            role="tab"
+            :aria-selected="activeTab === tab.key"
+            aria-controls="cotizador-tab-panel"
+            :tabindex="activeTab === tab.key ? 0 : -1"
+            class="inline-flex items-center gap-1.5 border-b-2 px-2.5 py-3 text-xs font-medium transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-700 focus-visible:ring-inset sm:gap-2 sm:px-4 sm:text-sm"
             :class="[
               activeTab === tab.key
                 ? 'border-sky-600 text-sky-700'
-                : 'border-transparent text-slate-500',
-              !canOpenTab(tab.key) ? 'cursor-not-allowed opacity-50' : 'hover:text-slate-800',
+                : 'border-transparent text-slate-600',
+              !canOpenTab(tab.key) ? 'cursor-not-allowed opacity-50' : 'hover:text-slate-900',
             ]"
             :disabled="!canOpenTab(tab.key)"
             @click="activateTab(tab.key)"
+            @keydown="handleTabKeydown($event, tabIndex)"
           >
+            <span
+              class="inline-flex h-5 w-5 items-center justify-center rounded-full text-xs font-semibold"
+              :class="
+                activeTab === tab.key
+                  ? 'bg-sky-700 text-white'
+                  : isTabCompleted(tab.key)
+                    ? 'bg-emerald-100 text-emerald-800'
+                    : 'bg-slate-200 text-slate-700'
+              "
+            >
+              <FontAwesomeIcon v-if="isTabCompleted(tab.key) && activeTab !== tab.key" :icon="['fas', 'circle-check']" aria-hidden="true" />
+              <template v-else>{{ tabIndex + 1 }}</template>
+            </span>
             {{ tab.label }}
           </button>
         </div>
@@ -1011,11 +1264,33 @@ onMounted(() => {
 
       <form
         novalidate
-        class="rounded-lg border border-slate-200 bg-white shadow-sm"
+        class="rounded-xl border border-slate-200 bg-white shadow-sm"
         @submit.prevent="submitActiveTab"
-        @keydown.enter.prevent
+        @keydown.enter="handleFormKeydown"
       >
-        <div v-if="activeTab === 'initial'" class="space-y-8 p-5 sm:p-6">
+        <div
+          v-if="validationSummaryMessage"
+          ref="errorSummaryRef"
+          tabindex="-1"
+          role="alert"
+          class="mx-5 mt-5 flex flex-wrap items-center justify-between gap-3 rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-900 sm:mx-6"
+        >
+          <span>{{ validationSummaryMessage }}</span>
+          <button
+            type="button"
+            class="rounded-md border border-red-300 bg-white px-3 py-1 text-xs font-semibold text-red-800 hover:bg-red-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-red-700"
+            @click="scrollToFirstInvalidField"
+          >
+            Ir al primer campo con error
+          </button>
+        </div>
+        <div
+          v-if="activeTab === 'initial'"
+          id="cotizador-tab-panel"
+          role="tabpanel"
+          :aria-labelledby="`tab-${activeTab}`"
+          class="space-y-8 p-5 sm:p-6"
+        >
           <PersonForm
             ref="ownerPersonForm"
             v-if="sectionEnabled('initial', 'owner')"
@@ -1078,9 +1353,9 @@ onMounted(() => {
             @lookup="lookupClient('payer')"
           />
 
-          <section v-if="sectionEnabled('initial', 'payment')">
+          <section v-if="sectionEnabled('initial', 'payment')" class="rounded-xl border border-slate-200 p-4 sm:p-5">
             <div class="mb-4 border-b border-slate-200 pb-3">
-              <h2 class="mb-4 text-lg font-semibold text-blue-900">Datos de pago</h2>
+              <h2 class="text-lg font-semibold text-sky-900">Datos de pago</h2>
             </div>
 
             <div class="grid grid-cols-1 gap-5 md:grid-cols-2">
@@ -1131,10 +1406,10 @@ onMounted(() => {
                   </label>
                   <input
                     id="payment_account_type"
-                    v-model="form.payment_account_type"
+                    :value="form.payment_account_type === 'AHO' ? 'Cuenta de ahorros (AHO)' : form.payment_account_type"
                     type="text"
                     readonly
-                    class="block w-full rounded-md border-slate-300 bg-slate-100 text-sm shadow-sm"
+                    class="block w-full rounded-md border-slate-300 bg-slate-100 text-sm text-slate-700 shadow-sm"
                     aria-label="Tipo de cuenta de ahorros"
                   />
                 </div>
@@ -1152,11 +1427,15 @@ onMounted(() => {
                     placeholder="Ingresa la cuenta del pagador"
                     class="block w-full rounded-md border-slate-300 text-sm shadow-sm focus:border-sky-500 focus:ring-sky-500"
                     :class="{ 'border-red-500 bg-red-50/20': paymentError('payment_account_number') }"
+                    :aria-invalid="Boolean(paymentError('payment_account_number'))"
+                    :aria-describedby="
+                      paymentError('payment_account_number') ? 'payment_account_number-error' : undefined
+                    "
                     :disabled="form.processing || isReadOnly"
                     @input="form.payment_account_number = form.payment_account_number.replace(/\D/g, '')"
                     @change="clearPaymentError('payment_account_number')"
                   />
-                  <p v-if="paymentError('payment_account_number')" class="mt-1 text-sm text-red-600">
+                  <p v-if="paymentError('payment_account_number')" id="payment_account_number-error" class="mt-1 text-sm text-red-600">
                     {{ paymentError('payment_account_number') }}
                   </p>
                 </div>
@@ -1204,7 +1483,13 @@ onMounted(() => {
           </section>
         </div>
 
-        <div v-else-if="activeTab === 'plans'" class="space-y-8 p-5 sm:p-6">
+        <div
+          v-else-if="activeTab === 'plans'"
+          id="cotizador-tab-panel"
+          role="tabpanel"
+          :aria-labelledby="`tab-${activeTab}`"
+          class="space-y-8 p-5 sm:p-6"
+        >
           <ProductPlansSection
             v-if="sectionEnabled('plans', 'plans')"
             v-model="planForm.plan_id"
@@ -1332,7 +1617,13 @@ onMounted(() => {
           </section>
         </div>
 
-        <div v-else-if="activeTab === 'summary'" class="p-5 sm:p-6">
+        <div
+          v-else-if="activeTab === 'summary'"
+          id="cotizador-tab-panel"
+          role="tabpanel"
+          :aria-labelledby="`tab-${activeTab}`"
+          class="p-5 sm:p-6"
+        >
           <QuotationSummary
             v-if="sectionEnabled('summary', 'summary')"
             :quotation="quotation"
@@ -1350,12 +1641,27 @@ onMounted(() => {
             <p class="mb-3 text-sm text-slate-600">
               Genera el PDF con los datos guardados de la cotización y el plan seleccionado.
             </p>
-            <p
+            <div
               v-if="documentGenerationDisabled && !isReadOnly && !generatingDocumentKey"
-              class="mb-3 text-sm text-amber-700"
+              class="mb-3 flex flex-wrap items-center justify-between gap-2 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-900"
             >
-              Guarda los cambios pendientes y selecciona un plan antes de generar el documento.
-            </p>
+              <span>
+                <template v-if="dirtyTabTarget">
+                  Hay cambios sin guardar en <strong>{{ dirtyTabTarget.label }}</strong>. Guárdalos antes de generar el documento.
+                </template>
+                <template v-else>
+                  Selecciona y guarda un plan antes de generar el documento.
+                </template>
+              </span>
+              <button
+                v-if="dirtyTabTarget"
+                type="button"
+                class="rounded-md border border-amber-300 bg-white px-3 py-1 text-xs font-semibold text-amber-900 hover:bg-amber-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-700"
+                @click="activateTab(dirtyTabTarget.key)"
+              >
+                Ir a {{ dirtyTabTarget.label }}
+              </button>
+            </div>
             <p v-if="documentGenerationError" class="mb-3 text-sm text-red-700" role="alert">
               {{ documentGenerationError }}
             </p>
@@ -1364,7 +1670,7 @@ onMounted(() => {
                 v-for="document in generatedDocuments"
                 :key="document.key"
                 type="button"
-                class="inline-flex items-center justify-center rounded-lg bg-sky-700 px-4 py-2 text-sm font-semibold text-white shadow-sm transition hover:bg-sky-800 disabled:cursor-not-allowed disabled:opacity-50"
+                class="inline-flex items-center justify-center rounded-lg bg-sky-700 px-4 py-2 text-sm font-semibold text-white shadow-sm transition hover:bg-sky-800 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-700 focus-visible:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-50"
                 :disabled="documentGenerationDisabled"
                 @click="generateQuotationDocument(document)"
               >
@@ -1372,6 +1678,7 @@ onMounted(() => {
                   :icon="generatingDocumentKey === document.key ? ['fas', 'spinner'] : ['fas', 'file-pdf']"
                   class="mr-2"
                   :class="{ 'animate-spin': generatingDocumentKey === document.key }"
+                  aria-hidden="true"
                 />
                 {{ generatingDocumentKey === document.key ? 'Generando PDF...' : document.label }}
               </button>
@@ -1418,14 +1725,22 @@ onMounted(() => {
 
               <span
                 class="inline-flex w-fit items-center gap-1.5 text-xs font-semibold"
-                :class="siseState.sent ? 'text-emerald-700' : 'text-slate-500'"
+                :class="siseState.sent ? 'text-emerald-700' : 'text-slate-600'"
               >
                 <FontAwesomeIcon
                   :icon="siseState.sent ? ['fas', 'circle-check'] : ['fas', 'clock']"
+                  aria-hidden="true"
                 />
                 {{ siseStatusLabel }}
               </span>
             </div>
+
+            <p
+              v-if="!canSendToSise && !isReadOnly && !siseState.sent"
+              class="mt-3 rounded-lg border border-sky-200 bg-sky-50 px-3 py-2 text-sm text-sky-900"
+            >
+              Paso requerido: genera primero el documento en <strong>Documentos de la cotización</strong> y adjunta el certificado obligatorio para habilitar el botón <strong>Enviar</strong> a SISE.
+            </p>
 
             <div v-if="siseState.results?.length" class="mt-3 divide-y divide-slate-200">
               <div
@@ -1456,48 +1771,58 @@ onMounted(() => {
         >
           <button
             type="button"
-            class="inline-flex items-center justify-center rounded-lg border border-slate-200 bg-white px-4 py-2 text-sm font-medium text-slate-700 shadow-sm transition hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-50"
+            class="inline-flex items-center justify-center rounded-lg border border-slate-200 bg-white px-4 py-2 text-sm font-medium text-slate-700 shadow-sm transition hover:bg-slate-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-700 focus-visible:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-50"
             :disabled="!canActivatePreviousTab || form.processing || vehicleForm.processing || planForm.processing"
             @click="activatePreviousTab"
           >
-            <FontAwesomeIcon :icon="['fas', 'chevron-left']" class="mr-2 text-xs" />
+            <FontAwesomeIcon :icon="['fas', 'chevron-left']" class="mr-2 text-xs" aria-hidden="true" />
             Atrás
           </button>
 
           <button
             v-if="activeTabConfiguration?.submit && !isReadOnly"
             type="submit"
-            class="inline-flex items-center justify-center rounded-lg bg-sky-700 px-5 py-2 text-sm font-semibold text-white shadow-sm transition hover:bg-sky-800 disabled:cursor-not-allowed disabled:opacity-60"
+            class="inline-flex items-center justify-center rounded-lg bg-sky-700 px-5 py-2 text-sm font-semibold text-white shadow-sm transition hover:bg-sky-800 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-700 focus-visible:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-60"
             :disabled="form.processing || vehicleForm.processing || planForm.processing"
           >
             <FontAwesomeIcon
               v-if="form.processing || vehicleForm.processing || planForm.processing"
               :icon="['fas', 'spinner']"
               class="mr-2 animate-spin"
+              aria-hidden="true"
             />
             Siguiente
           </button>
 
-          <button
-            v-else-if="sectionEnabled(activeTab, 'sise') && canSendToSise"
-            type="button"
-            class="inline-flex items-center justify-center rounded-lg bg-sky-700 px-5 py-2 text-sm font-semibold text-white shadow-sm transition hover:bg-sky-800 disabled:cursor-not-allowed disabled:bg-emerald-700 disabled:opacity-80"
-            :disabled="siseForm.processing || siseState.sent || !requiredAttachmentsComplete"
-            @click="sendToSise"
+          <div
+            v-else-if="sectionEnabled(activeTab, 'sise') && !isReadOnly"
+            class="flex flex-col items-stretch gap-2 sm:flex-row sm:items-center"
           >
-            <FontAwesomeIcon
-              :icon="
-                siseForm.processing
-                  ? ['fas', 'spinner']
-                  : siseState.sent
-                    ? ['fas', 'circle-check']
-                    : ['fas', 'arrow-right']
-              "
-              class="mr-2"
-              :class="{ 'animate-spin': siseForm.processing }"
-            />
-            {{ siseForm.processing ? 'Enviando...' : siseState.sent ? 'Enviado' : 'Enviar' }}
-          </button>
+            <span v-if="!canSendToSise && !siseState.sent" class="text-xs text-slate-600">
+              Genera la solicitud PDF para habilitar el envío.
+            </span>
+            <button
+              v-if="canSendToSise"
+              type="button"
+              class="inline-flex items-center justify-center rounded-lg bg-sky-700 px-5 py-2 text-sm font-semibold text-white shadow-sm transition hover:bg-sky-800 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-700 focus-visible:ring-offset-2 disabled:cursor-not-allowed disabled:bg-emerald-700 disabled:opacity-80"
+              :disabled="siseForm.processing || siseState.sent || !requiredAttachmentsComplete"
+              @click="sendToSise"
+            >
+              <FontAwesomeIcon
+                :icon="
+                  siseForm.processing
+                    ? ['fas', 'spinner']
+                    : siseState.sent
+                      ? ['fas', 'circle-check']
+                      : ['fas', 'arrow-right']
+                "
+                class="mr-2"
+                :class="{ 'animate-spin': siseForm.processing }"
+                aria-hidden="true"
+              />
+              {{ siseForm.processing ? 'Enviando...' : siseState.sent ? 'Enviado' : 'Enviar' }}
+            </button>
+          </div>
         </div>
       </form>
     </main>
@@ -1510,6 +1835,7 @@ onMounted(() => {
         @click.self="duplicateConflict.status === 'blocked' && closeDuplicateConflict()"
       >
         <section
+          ref="duplicateModalRef"
           class="w-full max-w-lg rounded-lg bg-white shadow-xl"
           role="alertdialog"
           aria-modal="true"

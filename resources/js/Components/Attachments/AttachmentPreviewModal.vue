@@ -1,5 +1,5 @@
 <script setup>
-import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 
 const props = defineProps({
   modelValue: { type: Boolean, default: false },
@@ -9,6 +9,9 @@ const props = defineProps({
 
 const emit = defineEmits(['update:modelValue'])
 const activeIndex = ref(0)
+const dialogRef = ref(null)
+const closeButtonRef = ref(null)
+let previousFocus = null
 
 const active = computed(() => props.attachments[activeIndex.value] ?? null)
 const activeName = computed(() => (
@@ -30,13 +33,20 @@ const hasMultiple = computed(() => props.attachments.length > 1)
 
 watch(
   () => props.modelValue,
-  (open) => {
-    if (!open) return
+  async (open) => {
+    if (!open) {
+      previousFocus?.focus?.()
+      previousFocus = null
+      return
+    }
 
+    previousFocus = document.activeElement
     activeIndex.value = Math.min(
       Math.max(Number(props.initialIndex) || 0, 0),
       Math.max(props.attachments.length - 1, 0)
     )
+    await nextTick()
+    closeButtonRef.value?.focus()
   }
 )
 
@@ -71,6 +81,21 @@ function handleKeydown(event) {
   if (event.key === 'Escape') close()
   if (event.key === 'ArrowLeft') previous()
   if (event.key === 'ArrowRight') next()
+  if (event.key === 'Tab' && dialogRef.value) {
+    const focusables = dialogRef.value.querySelectorAll(
+      'button:not([disabled]), a[href], [tabindex]:not([tabindex="-1"])'
+    )
+    if (!focusables.length) return
+    const first = focusables[0]
+    const last = focusables[focusables.length - 1]
+    if (event.shiftKey && document.activeElement === first) {
+      event.preventDefault()
+      last.focus()
+    } else if (!event.shiftKey && document.activeElement === last) {
+      event.preventDefault()
+      first.focus()
+    }
+  }
 }
 
 onMounted(() => window.addEventListener('keydown', handleKeydown))
@@ -87,7 +112,10 @@ onBeforeUnmount(() => window.removeEventListener('keydown', handleKeydown))
       aria-label="Vista previa del archivo adjunto"
       @click.self="close"
     >
-      <div class="flex h-[100dvh] w-full flex-col overflow-hidden bg-white sm:h-[92dvh] sm:max-w-6xl sm:rounded-lg sm:shadow-2xl">
+      <div
+        ref="dialogRef"
+        class="flex h-[100dvh] w-full flex-col overflow-hidden bg-white sm:h-[92dvh] sm:max-w-6xl sm:rounded-lg sm:shadow-2xl"
+      >
         <header class="flex min-h-14 items-center justify-between gap-3 border-b px-3 py-2 sm:px-4">
           <div class="min-w-0">
             <h2 class="truncate text-sm font-semibold text-slate-900">{{ activeName }}</h2>
@@ -97,13 +125,14 @@ onBeforeUnmount(() => window.removeEventListener('keydown', handleKeydown))
             </div>
           </div>
           <button
+            ref="closeButtonRef"
             type="button"
-            class="flex h-11 w-11 shrink-0 items-center justify-center rounded-lg border border-slate-200 text-slate-600 hover:bg-slate-50"
+            class="flex h-11 w-11 shrink-0 items-center justify-center rounded-lg border border-slate-200 text-slate-600 hover:bg-slate-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-700"
             aria-label="Cerrar vista previa"
             title="Cerrar"
             @click="close"
           >
-            <FontAwesomeIcon :icon="['fas', 'xmark']" />
+            <FontAwesomeIcon :icon="['fas', 'xmark']" aria-hidden="true" />
           </button>
         </header>
 
