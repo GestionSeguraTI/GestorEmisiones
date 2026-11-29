@@ -351,7 +351,7 @@ function previewAttachment(index) {
   <Head :title="connection === 'afs' ? 'Historial de ventas AFS' : 'Historial de ventas'" />
 
   <AuthenticatedLayout>
-    <main class="mx-auto max-w-[1600px] px-4 py-6 sm:px-6 lg:px-8">
+    <div class="mx-auto max-w-[1600px] px-4 py-6 sm:px-6 lg:px-8">
       <header class="mb-5 flex flex-wrap items-start justify-between gap-3">
         <div>
           <h1 class="text-2xl font-semibold text-slate-900">
@@ -529,7 +529,7 @@ function previewAttachment(index) {
           @navigate="onNavigate"
         />
       </section>
-    </main>
+    </div>
 
     <div
       v-if="selectedQuotation"

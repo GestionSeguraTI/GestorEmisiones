@@ -18,6 +18,10 @@ export default {
           DEFAULT: '#07273d',
           soft: '#0c3654',
         },
+        action: {
+          DEFAULT: '#0369a1',
+          hover: '#075985',
+        },
         50: '#f2f7fa',
         100: '#e6eff6',
         200: '#cde0ec',
@@ -33,6 +37,9 @@ export default {
       fontFamily: {
         sans: ['Figtree', ...defaultTheme.fontFamily.sans],
         fintech: ['"Plus Jakarta Sans"', 'Figtree', ...defaultTheme.fontFamily.sans],
+      },
+      boxShadow: {
+        dock: 'var(--afs-shadow-dock)',
       },
     },
   },

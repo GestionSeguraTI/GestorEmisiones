@@ -2,9 +2,15 @@
 @tailwind components;
 @tailwind utilities;
 
+:root {
+  --afs-scroll-top: 76px;
+  --afs-scroll-bottom: 86px;
+  --afs-shadow-dock: 0 -6px 18px rgba(15, 23, 42, 0.06);
+}
+
 html {
-  scroll-padding-top: 76px;
-  scroll-padding-bottom: 86px;
+  scroll-padding-top: var(--afs-scroll-top);
+  scroll-padding-bottom: var(--afs-scroll-bottom);
 }
 
 @media (prefers-reduced-motion: reduce) {

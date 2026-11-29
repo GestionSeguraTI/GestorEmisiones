@@ -12,6 +12,7 @@ import ProductPlansSection from '@/Components/Cotizador/ProductPlansSection.vue'
 import DocumentTable from '@/Components/Attachments/DocumentTable.vue';
 import AttachmentPreviewModal from '@/Components/Attachments/AttachmentPreviewModal.vue';
 import PersonForm from '@/Components/Person/PersonForm.vue';
+import AfsButton from '@/Components/Ui/AfsButton.vue';
 import VehicleForm from '@/Components/Vehicles/VehicleForm.vue';
 import AuthenticatedLayout from '@/Layouts/AfsAuthenticatedLayout.vue';
 
@@ -1275,7 +1276,7 @@ onBeforeUnmount(() => {
         </div>
       </div>
 
-      <main class="mx-auto max-w-7xl px-4 py-5 sm:px-6 lg:px-8">
+      <div class="mx-auto max-w-7xl px-4 py-5 sm:px-6 lg:px-8">
       <header ref="heroBannerRef" class="mb-5 overflow-hidden rounded-2xl bg-gradient-to-r from-marine via-marine-soft to-sky-700 p-5 text-white shadow-sm sm:p-6">
         <div class="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
           <div class="flex items-start gap-4">
@@ -1963,7 +1964,7 @@ onBeforeUnmount(() => {
           </div>
         </div>
       </form>
-      </main>
+      </div>
 
       <!-- Único Dock Inferior estilo Propuesta C (acciones + estado complementario sin duplicidad) -->
       <footer
@@ -2047,87 +2048,104 @@ onBeforeUnmount(() => {
     <Teleport to="body">
       <div
         v-if="duplicateConflict"
-        class="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4"
+        class="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4 font-fintech"
         role="presentation"
         @click.self="duplicateConflict.status === 'blocked' && closeDuplicateConflict()"
       >
         <section
           ref="duplicateModalRef"
-          class="w-full max-w-lg rounded-lg bg-white shadow-xl"
+          class="w-full max-w-lg overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-xl"
           role="alertdialog"
           aria-modal="true"
           aria-labelledby="duplicate-conflict-title"
+          aria-describedby="duplicate-conflict-desc"
         >
           <div
-            class="flex items-start justify-between border-b px-5 py-4"
+            class="flex items-center justify-between gap-3 border-b px-5 py-4"
             :class="
               duplicateConflict.status === 'blocked'
-                ? 'border-red-100 bg-red-50'
-                : 'border-amber-100 bg-amber-50'
+                ? 'border-red-200 bg-red-50'
+                : 'border-amber-200 bg-amber-50'
             "
           >
-            <h2
-              id="duplicate-conflict-title"
-              class="text-base font-semibold"
-              :class="
-                duplicateConflict.status === 'blocked' ? 'text-red-800' : 'text-amber-800'
-              "
-            >
-              {{
-                duplicateConflict.status === 'blocked'
-                  ? duplicateConflict.kind === 'chassis'
-                    ? 'Chasis ya registrado'
-                    : 'Cotización finalizada'
-                  : 'Cotización en proceso'
-              }}
-            </h2>
+            <div class="flex min-w-0 items-center gap-3">
+              <span
+                class="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-xl"
+                :class="
+                  duplicateConflict.status === 'blocked'
+                    ? 'bg-red-100 text-red-700'
+                    : 'bg-amber-100 text-amber-800'
+                "
+              >
+                <FontAwesomeIcon
+                  :icon="[
+                    'fas',
+                    duplicateConflict.status === 'blocked'
+                      ? 'circle-exclamation'
+                      : 'triangle-exclamation',
+                  ]"
+                  aria-hidden="true"
+                />
+              </span>
+              <h2
+                id="duplicate-conflict-title"
+                class="text-base font-bold sm:text-lg"
+                :class="
+                  duplicateConflict.status === 'blocked' ? 'text-red-900' : 'text-amber-900'
+                "
+              >
+                {{
+                  duplicateConflict.status === 'blocked'
+                    ? duplicateConflict.kind === 'chassis'
+                      ? 'Chasis ya registrado'
+                      : 'Cotización finalizada'
+                    : 'Cotización en proceso'
+                }}
+              </h2>
+            </div>
             <button
               v-if="duplicateConflict.status === 'blocked'"
               type="button"
-              class="rounded-md p-1 text-slate-500 hover:bg-white hover:text-slate-800"
+              class="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-lg text-red-700 transition motion-reduce:transition-none hover:bg-red-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-red-700"
               aria-label="Cerrar"
               title="Cerrar"
               @click="closeDuplicateConflict"
             >
-              <FontAwesomeIcon :icon="['fas', 'xmark']" />
+              <FontAwesomeIcon :icon="['fas', 'xmark']" aria-hidden="true" />
             </button>
           </div>
 
           <div class="p-5">
-            <p class="text-sm leading-6 text-slate-700">
+            <p id="duplicate-conflict-desc" class="text-sm leading-6 text-slate-700">
               {{ duplicateConflict.message }}
             </p>
 
             <div
               v-if="duplicateConflict.status === 'requires_confirmation'"
-              class="mt-5 flex justify-end gap-2"
+              class="mt-5 flex justify-end gap-2.5"
             >
-              <button
-                type="button"
-                class="rounded-md border border-slate-300 bg-white px-4 py-2 text-sm font-semibold text-slate-700 hover:bg-slate-50"
+              <AfsButton
+                variant="secondary"
+                mobile-full
                 :disabled="form.processing || isReadOnly"
                 @click="declineNewQuotation"
               >
                 No
-              </button>
-              <button
-                type="button"
-                class="rounded-md bg-amber-700 px-4 py-2 text-sm font-semibold text-white hover:bg-amber-800"
+              </AfsButton>
+              <AfsButton
+                variant="warning"
+                mobile-full
                 :disabled="form.processing || isReadOnly"
                 @click="confirmNewQuotation"
               >
                 Sí, continuar
-              </button>
+              </AfsButton>
             </div>
 
             <div v-else class="mt-5 flex justify-end">
-              <button
-                type="button"
-                class="rounded-md bg-slate-700 px-4 py-2 text-sm font-semibold text-white hover:bg-slate-800"
-                @click="closeDuplicateConflict"
-              >
+              <AfsButton variant="secondary" mobile-full @click="closeDuplicateConflict">
                 Cerrar
-              </button>
+              </AfsButton>
             </div>
           </div>
         </section>

@@ -15,6 +15,12 @@ Route::get('/dashboard', fn () => Inertia::render('Afs/Home'))
     ->middleware('auth')
     ->name('dashboard');
 
+if (config('template.design_system_catalog.enabled')) {
+    Route::get('/design-system/catalog', fn () => Inertia::render('DesignSystem/Catalog'))
+        ->middleware('auth')
+        ->name('design-system.catalog');
+}
+
 Route::middleware(['auth', 'permission:'.config('cotizador.permission', 'cotizador.view')])
     ->prefix('cotizadores')
     ->name('cotizadores.')

@@ -19,7 +19,7 @@ defineProps({
   <Head :title="connection === 'afs' ? 'Cotizadores AFS' : 'Mis cotizadores'" />
 
   <AuthenticatedLayout>
-    <main class="mx-auto max-w-7xl px-4 py-6 sm:px-6 lg:px-8">
+    <div class="mx-auto max-w-7xl px-4 py-6 sm:px-6 lg:px-8">
       <div class="mb-6">
         <h1 class="text-2xl font-semibold text-slate-900">
           {{ connection === 'afs' ? 'Cotizadores AFS' : 'Mis cotizadores' }}
@@ -68,6 +68,6 @@ defineProps({
           />
         </component>
       </div>
-    </main>
+    </div>
   </AuthenticatedLayout>
 </template>

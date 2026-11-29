@@ -99,7 +99,7 @@ function dateLabel(value) {
   <Head title="Cancelación AFS" />
 
   <AuthenticatedLayout>
-    <main class="mx-auto max-w-7xl px-4 py-6 sm:px-6 lg:px-8">
+    <div class="mx-auto max-w-7xl px-4 py-6 sm:px-6 lg:px-8">
       <header class="mb-6 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
         <div>
           <p class="text-sm font-semibold uppercase tracking-wide text-sky-700">AFS</p>
@@ -258,6 +258,6 @@ function dateLabel(value) {
           </div>
         </div>
       </section>
-    </main>
+    </div>
   </AuthenticatedLayout>
 </template>
