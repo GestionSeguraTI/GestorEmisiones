@@ -46,6 +46,8 @@ const totalError = ref('');
 const totalParticipation = computed(() =>
   beneficiaries.value.reduce((total, item) => total + Number(item.participation_percentage || 0), 0)
 );
+const sliceColors = ['bg-sky-600', 'bg-indigo-500', 'bg-teal-500', 'bg-amber-500', 'bg-violet-500'];
+const participationComplete = computed(() => Math.round(totalParticipation.value * 100) === 10000);
 const fullName = (client) =>
   [client?.first_name, client?.middle_name, client?.first_surname, client?.second_surname]
     .filter(Boolean)
@@ -187,25 +189,33 @@ defineExpose({ validate, hasOpenEditor: () => editorOpen.value });
 </script>
 
 <template>
-  <section class="space-y-4 rounded-xl border border-slate-200 p-4 sm:p-5">
-    <div class="flex flex-wrap items-start justify-between gap-3 border-b border-slate-200 pb-3">
-      <div>
-        <h2 class="text-lg font-semibold text-sky-900">Datos del Beneficiario</h2>
-        <p class="mt-1 text-sm text-slate-600">
-          Máximo {{ maxCount }} beneficiarios. La participación total debe sumar 100%.
-        </p>
+  <section class="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
+    <div class="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 bg-slate-50/80 px-4 py-3.5 sm:px-5">
+      <div class="flex items-center gap-3">
+        <span class="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-sky-100 text-sky-800">
+          <FontAwesomeIcon :icon="['fas', 'list-check']" aria-hidden="true" />
+        </span>
+        <div>
+          <h2 class="text-base font-bold text-marine sm:text-lg">Datos del Beneficiario</h2>
+          <p class="text-xs text-slate-600">
+            Máximo {{ maxCount }} beneficiarios. La participación total debe sumar 100%.
+          </p>
+        </div>
       </div>
       <button
         type="button"
-        class="inline-flex min-h-10 items-center justify-center rounded-lg bg-sky-700 px-4 py-2 text-sm font-semibold text-white shadow-sm transition hover:bg-sky-800 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-700 focus-visible:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-50"
+        class="inline-flex min-h-10 items-center justify-center gap-2 rounded-lg bg-sky-700 px-4 py-2 text-sm font-semibold text-white shadow-sm transition hover:bg-sky-800 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-700 focus-visible:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-50"
         :disabled="disabled || beneficiaries.length >= maxCount"
         @click="openNew"
       >
+        <FontAwesomeIcon :icon="['fas', 'plus']" class="text-xs" aria-hidden="true" />
         Nuevo Beneficiario
       </button>
     </div>
 
-    <div v-if="editorOpen" class="space-y-4 rounded-lg border border-slate-200 bg-slate-50 p-4">
+    <div class="space-y-4 p-4 sm:p-5">
+      <Transition name="fade">
+        <div v-if="editorOpen" class="space-y-4 rounded-xl border border-sky-200 bg-sky-50/40 p-4">
       <PersonForm
         ref="personForm"
         v-model="draft.client"
@@ -265,6 +275,7 @@ defineExpose({ validate, hasOpenEditor: () => editorOpen.value });
         </button>
       </div>
     </div>
+      </Transition>
 
     <p v-if="totalError" class="text-sm text-red-600">{{ totalError }}</p>
     <p v-if="errors.beneficiaries" class="text-sm text-red-600">{{ errors.beneficiaries }}</p>
@@ -285,12 +296,17 @@ defineExpose({ validate, hasOpenEditor: () => editorOpen.value });
         <tbody>
           <tr v-for="(beneficiary, index) in beneficiaries" :key="beneficiary.id ?? beneficiary.client?.identification ?? index"
             class="border-t border-slate-200 odd:bg-white even:bg-slate-50">
-            <td class="px-3 py-2">{{ fullName(beneficiary.client) || '—' }}</td>
+            <td class="px-3 py-2 font-medium text-slate-900">
+              <span class="inline-flex items-center gap-2">
+                <span class="h-2.5 w-2.5 shrink-0 rounded-full" :class="sliceColors[index % sliceColors.length]" aria-hidden="true" />
+                {{ fullName(beneficiary.client) || '—' }}
+              </span>
+            </td>
             <td class="px-3 py-2">{{ beneficiary.client?.identification || '—' }}</td>
             <td class="px-3 py-2">{{ beneficiary.client?.birth_date || '—' }}</td>
             <td class="px-3 py-2">{{ beneficiary.client?.phone || '—' }}</td>
             <td class="px-3 py-2">{{ beneficiary.kinship }}</td>
-            <td class="px-3 py-2 text-right">{{ Number(beneficiary.participation_percentage || 0).toFixed(2) }}%</td>
+            <td class="px-3 py-2 text-right tabular-nums">{{ Number(beneficiary.participation_percentage || 0).toFixed(2) }}%</td>
             <td class="whitespace-nowrap px-3 py-2 text-right">
               <template v-if="confirmingRemoveIndex === index">
                 <span class="mr-2 text-xs text-slate-600">¿Eliminar?</span>
@@ -306,13 +322,28 @@ defineExpose({ validate, hasOpenEditor: () => editorOpen.value });
         </tbody>
       </table>
     </div>
-    <p v-else-if="!editorOpen" class="rounded-lg border border-dashed border-slate-200 bg-slate-50/70 px-4 py-3 text-sm text-slate-600">
+    <p v-else-if="!editorOpen" class="rounded-xl border border-dashed border-slate-200 bg-slate-50/70 px-4 py-3 text-sm text-slate-600">
       No hay beneficiarios registrados. Puedes agregar hasta {{ maxCount }} beneficiarios si lo deseas.
     </p>
 
-    <div class="flex justify-end gap-8 border-t border-slate-200 bg-slate-50 px-3 py-2 text-sm font-semibold text-sky-900">
-      <span>Participación {{ totalParticipation.toFixed(2) }}%</span>
-      <span>Cuántos {{ beneficiaries.length }}</span>
+    <div class="space-y-2 rounded-xl border border-slate-200 bg-slate-50 px-4 py-3">
+      <div class="flex flex-wrap items-center justify-between gap-2 text-xs sm:text-sm">
+        <span class="font-semibold text-slate-700">Distribución de participación</span>
+        <div class="flex items-center gap-4 font-semibold" :class="participationComplete ? 'text-emerald-700' : 'text-sky-900'">
+          <span>{{ totalParticipation.toFixed(2) }}% / 100%</span>
+          <span>{{ beneficiaries.length }} {{ beneficiaries.length === 1 ? 'beneficiario' : 'beneficiarios' }}</span>
+        </div>
+      </div>
+      <div class="flex h-2.5 w-full overflow-hidden rounded-full bg-slate-200" aria-hidden="true">
+        <div
+          v-for="(beneficiary, index) in beneficiaries"
+          :key="beneficiary.id ?? index"
+          class="h-full transition-all duration-300"
+          :class="participationComplete ? 'bg-emerald-500' : sliceColors[index % sliceColors.length]"
+          :style="{ width: `${Math.min(100, Math.max(0, Number(beneficiary.participation_percentage || 0)))}%` }"
+        />
+      </div>
+    </div>
     </div>
   </section>
 </template>

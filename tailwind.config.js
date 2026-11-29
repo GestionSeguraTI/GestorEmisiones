@@ -14,6 +14,10 @@ export default {
     extend: {
       colors: {
         primary: '#024364', // color de marca
+        marine: {
+          DEFAULT: '#07273d',
+          soft: '#0c3654',
+        },
         50: '#f2f7fa',
         100: '#e6eff6',
         200: '#cde0ec',
@@ -28,6 +32,7 @@ export default {
       },
       fontFamily: {
         sans: ['Figtree', ...defaultTheme.fontFamily.sans],
+        fintech: ['"Plus Jakarta Sans"', 'Figtree', ...defaultTheme.fontFamily.sans],
       },
     },
   },

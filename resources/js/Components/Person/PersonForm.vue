@@ -33,6 +33,10 @@ const props = defineProps({
     type: Object,
     default: () => ({ status: null, message: null }),
   },
+  gridMode: {
+    type: String,
+    default: 'two-col',
+  },
 });
 
 const emit = defineEmits(['lookup', 'validation-change']);
@@ -80,6 +84,157 @@ const visibleFields = computed(() => {
 
   return [...new Set([...preferredOrder, ...defaultFieldOrder, ...configuredFields])]
     .filter((field) => configuredFields.includes(field));
+});
+
+const fieldGroupDefinitions = [
+  {
+    key: 'identity',
+    title: 'Identificación e identidad',
+    icon: ['fas', 'user'],
+    fields: [
+      'identification_type_id',
+      'identification',
+      'first_name',
+      'middle_name',
+      'first_surname',
+      'second_surname',
+      'birth_date',
+      'nationality',
+      'marital_status_id',
+      'gender_id',
+    ],
+  },
+  {
+    key: 'location',
+    title: 'Nacimiento y residencia',
+    icon: ['fas', 'clipboard-list'],
+    fields: [
+      'birth_country_id',
+      'birth_province_id',
+      'birth_city_id',
+      'residence_province_id',
+      'residence_city_id',
+    ],
+  },
+  {
+    key: 'contact',
+    title: 'Contacto y direcciones',
+    icon: ['fas', 'envelope'],
+    fields: [
+      'email',
+      'phone',
+      'residence_phone',
+      'residence_address',
+      'office_phone',
+      'office_address',
+    ],
+  },
+  {
+    key: 'employment',
+    title: 'Actividad económica',
+    icon: ['fas', 'money-check-dollar'],
+    fields: ['occupation_id', 'income'],
+  },
+];
+
+const hybridRowPresets = {
+  identity: [
+    { key: 'id-core', fields: ['identification_type_id', 'identification', 'birth_date'], gridClass: 'grid grid-cols-1 gap-3.5 md:grid-cols-2 xl:grid-cols-3' },
+    { key: 'id-names', fields: ['first_name', 'middle_name', 'first_surname', 'second_surname'], gridClass: 'grid grid-cols-1 gap-3.5 md:grid-cols-2 xl:grid-cols-4' },
+    { key: 'id-attrs', fields: ['nationality', 'marital_status_id', 'gender_id'], gridClass: 'grid grid-cols-1 gap-3.5 md:grid-cols-2 xl:grid-cols-3' },
+  ],
+  location: [
+    { key: 'loc-birth', fields: ['birth_country_id', 'birth_province_id', 'birth_city_id'], gridClass: 'grid grid-cols-1 gap-3.5 md:grid-cols-2 xl:grid-cols-3' },
+    { key: 'loc-res', fields: ['residence_province_id', 'residence_city_id'], gridClass: 'grid grid-cols-1 gap-3.5 md:grid-cols-2' },
+  ],
+  contact: [
+    { key: 'ct-phones', fields: ['email', 'phone', 'residence_phone', 'office_phone'], gridClass: 'grid grid-cols-1 gap-3.5 md:grid-cols-2 xl:grid-cols-[1.35fr_1fr_1fr_1fr]' },
+    { key: 'ct-addrs', fields: ['residence_address', 'office_address'], gridClass: 'grid grid-cols-1 gap-3.5 md:grid-cols-2' },
+  ],
+  employment: [
+    { key: 'emp-main', fields: ['occupation_id', 'income'], gridClass: 'grid grid-cols-1 gap-3.5 md:grid-cols-2' },
+  ],
+};
+
+const gridClassForRow = (presetClass, count) => {
+  if (count === 1) return 'grid grid-cols-1 gap-3.5';
+  if (count === 2) return 'grid grid-cols-1 gap-3.5 md:grid-cols-2';
+  if (count === 3 && presetClass.includes('1.35fr')) {
+    return 'grid grid-cols-1 gap-3.5 md:grid-cols-2 xl:grid-cols-[1.35fr_1fr_1fr]';
+  }
+  if (count === 3) return 'grid grid-cols-1 gap-3.5 md:grid-cols-2 xl:grid-cols-3';
+  return presetClass;
+};
+
+const buildGroupRows = (groupKey, fields) => {
+  if (props.gridMode !== 'hybrid' || !hybridRowPresets[groupKey]) {
+    return [{
+      key: `${groupKey}-default`,
+      gridClass: 'grid grid-cols-1 gap-4 lg:grid-cols-2',
+      applyWrapperSpan: true,
+      fields,
+    }];
+  }
+
+  const used = new Set();
+  const rows = hybridRowPresets[groupKey]
+    .map((preset) => {
+      const rowFields = preset.fields.filter((f) => fields.includes(f));
+      rowFields.forEach((f) => used.add(f));
+      return {
+        key: preset.key,
+        gridClass: gridClassForRow(preset.gridClass, rowFields.length),
+        applyWrapperSpan: false,
+        fields: rowFields,
+      };
+    })
+    .filter((row) => row.fields.length > 0);
+
+  const extra = fields.filter((f) => !used.has(f));
+  if (extra.length > 0) {
+    rows.push({
+      key: `${groupKey}-extra`,
+      gridClass: 'grid grid-cols-1 gap-3.5 md:grid-cols-2 xl:grid-cols-3',
+      applyWrapperSpan: false,
+      fields: extra,
+    });
+  }
+
+  return rows;
+};
+
+const groupedVisibleFields = computed(() => {
+  if (visibleFields.value.length <= 10) {
+    return [{
+      key: 'all',
+      title: null,
+      icon: null,
+      fields: visibleFields.value,
+      rows: buildGroupRows('all', visibleFields.value),
+    }];
+  }
+
+  const assigned = new Set();
+  const groups = fieldGroupDefinitions
+    .map((group) => {
+      const fields = visibleFields.value.filter((field) => group.fields.includes(field));
+      fields.forEach((field) => assigned.add(field));
+      return { ...group, fields, rows: buildGroupRows(group.key, fields) };
+    })
+    .filter((group) => group.fields.length > 0);
+
+  const remaining = visibleFields.value.filter((field) => !assigned.has(field));
+  if (remaining.length > 0) {
+    groups.push({
+      key: 'other',
+      title: 'Otros datos',
+      icon: ['fas', 'list-ul'],
+      fields: remaining,
+      rows: buildGroupRows('other', remaining),
+    });
+  }
+
+  return groups;
 });
 
 const isVisible = (field) =>
@@ -249,15 +404,26 @@ watchEffect(() => {
   }
 });
 
+const tabularFields = new Set([
+  'identification',
+  'phone',
+  'residence_phone',
+  'office_phone',
+  'birth_date',
+  'income',
+]);
+
 const inputClass = (field, extraMargin = true) => [
   extraMargin ? 'mt-1' : '',
-  'block w-full rounded-lg border px-3 py-2 text-sm shadow-sm transition focus:border-sky-500 focus:ring-sky-500 disabled:bg-slate-100 disabled:text-slate-500',
+  'block w-full min-w-0 rounded-lg border px-3 py-2 text-sm shadow-sm transition focus:border-sky-600 focus:ring-sky-600 disabled:bg-slate-100 disabled:text-slate-500',
+  tabularFields.has(field) ? 'tabular-nums' : '',
   fieldError(field) ? 'border-red-300 text-red-900' : 'border-slate-300 text-slate-900',
 ];
 
-const fieldWrapperClass = (field) => [
-  fieldConfig(field).wide === true ? 'lg:col-span-2' : 'lg:col-span-1',
-  fieldConfig(field).break === 'before' ? 'lg:col-start-1' : '',
+const fieldWrapperClass = (field, applyWrapperSpan = true) => [
+  'min-w-0',
+  applyWrapperSpan && fieldConfig(field).wide === true ? 'lg:col-span-2' : 'lg:col-span-1',
+  applyWrapperSpan && fieldConfig(field).break === 'before' ? 'lg:col-start-1' : '',
 ];
 
 const handleLookup = () => {
@@ -311,124 +477,164 @@ defineExpose({ validate });
 </script>
 
 <template>
-  <section class="rounded-xl border border-slate-200 p-4 sm:p-5">
-    <div class="mb-4 border-b border-slate-200 pb-3">
-      <h2 class="text-lg font-semibold text-sky-900">{{ configuration.title }}</h2>
+  <section class="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
+    <div class="flex items-center gap-3 border-b border-slate-200 bg-slate-50/80 px-4 py-3.5 sm:px-5">
+      <span class="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-sky-100 text-sky-800">
+        <FontAwesomeIcon :icon="['fas', 'user']" aria-hidden="true" />
+      </span>
+      <div>
+        <h2 class="text-base font-bold text-marine sm:text-lg">{{ configuration.title }}</h2>
+        <p class="text-xs text-slate-600">Ingresa la identificación para buscar datos existentes o completa los campos requeridos.</p>
+      </div>
     </div>
 
-    <div class="grid grid-cols-1 gap-4 lg:grid-cols-2">
-      <template v-for="field in visibleFields" :key="field">
-        <div :class="fieldWrapperClass(field)">
-          <label :for="fieldId(field)" class="text-sm font-medium text-slate-700">
-          {{ fieldConfig(field).label }}
-          <span v-if="isRequired(field)" class="text-red-600">*</span>
-          </label>
-
-        <div v-if="field === 'identification'" class="mt-1 flex items-stretch gap-2">
-          <input
-            :id="fieldId(field)"
-            :value="normalizedValue(field)"
-            :required="isRequired(field)"
-            :disabled="disabled"
-            type="text"
-            :class="inputClass(field, false)"
-            :aria-invalid="Boolean(fieldError(field))"
-            :aria-describedby="fieldError(field) ? errorId(field) : undefined"
-            v-bind="validationAttributes(field)"
-            @input="updateField(field, $event.target.value)"
-            @blur="handleFieldBlur(field)"
-            @keydown.enter.prevent="handleLookup"
-          />
-
-          <button
-            type="button"
-            class="inline-flex shrink-0 items-center justify-center rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm font-medium text-slate-700 shadow-sm transition hover:bg-slate-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-700 focus-visible:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-60"
-            :disabled="disabled || !model.identification"
-            @click="handleLookup"
-          >
-            Buscar
-          </button>
-        </div>
-
-        <select
-          v-else-if="isSelect(field)"
-          :id="fieldId(field)"
-          :value="normalizedValue(field)"
-          :required="isRequired(field)"
-          :disabled="disabled"
-          :class="inputClass(field)"
-          :aria-invalid="Boolean(fieldError(field))"
-          :aria-describedby="fieldError(field) ? errorId(field) : undefined"
-          @change="updateField(field, $event.target.value)"
-          @blur="handleFieldBlur(field)"
+    <div class="space-y-4 p-4 sm:p-5">
+      <div
+        v-for="group in groupedVisibleFields"
+        :key="group.key"
+        :class="group.title ? 'space-y-3 rounded-xl border border-slate-200 bg-slate-50/50 p-4' : ''"
+      >
+        <h3
+          v-if="group.title"
+          class="flex items-center gap-2 border-b border-slate-200 pb-2 text-xs font-bold text-sky-700"
         >
-          <option v-if="fieldConfig(field).select_first_by_default !== true" value="">
-            Selecciona una opción
-          </option>
-          <option v-for="option in optionsFor(field)" :key="option.id" :value="option.id">
-            {{ option.description }}
-          </option>
-        </select>
+          <FontAwesomeIcon v-if="group.icon" :icon="group.icon" class="text-sky-700" aria-hidden="true" />
+          {{ group.title }}
+        </h3>
 
-        <textarea
-          v-else-if="isTextarea(field)"
-          :id="fieldId(field)"
-          :value="normalizedValue(field)"
-          :required="isRequired(field)"
-          :disabled="disabled"
-          rows="2"
-          :class="inputClass(field)"
-          :aria-invalid="Boolean(fieldError(field))"
-          :aria-describedby="fieldError(field) ? errorId(field) : undefined"
-          v-bind="validationAttributes(field)"
-          @input="updateField(field, $event.target.value)"
-          @blur="handleFieldBlur(field)"
-        />
-
-        <input
-          v-else
-          :id="fieldId(field)"
-          :value="normalizedValue(field)"
-          :required="isRequired(field)"
-          :disabled="disabled"
-          :type="fieldConfig(field).type ?? 'text'"
-          :step="field === 'income' ? '0.01' : undefined"
-          :min="field === 'income' ? '0' : undefined"
-          :class="inputClass(field)"
-          :aria-invalid="Boolean(fieldError(field))"
-          :aria-describedby="fieldError(field) ? errorId(field) : undefined"
-          v-bind="validationAttributes(field)"
-          @input="updateField(field, $event.target.value)"
-          @blur="handleFieldBlur(field)"
-        />
-
-        <p v-if="fieldError(field)" :id="errorId(field)" class="mt-1 text-xs text-red-600">
-          {{ fieldError(field) }}
-        </p>
-        <p v-else-if="fieldHint(field)" class="mt-1 text-xs text-slate-500">
-          {{ fieldHint(field) }}
-        </p>
-
-        <p
-          v-if="field === 'identification' && lookupState?.message"
-          class="mt-1 text-xs"
-          :class="
-            lookupState.status === 'found'
-              ? 'text-emerald-700'
-              : lookupState.status === 'not-found'
-                ? 'text-slate-500'
-                : 'text-red-600'
-          "
-        >
-          {{ lookupState.message }}
-        </p>
-        </div>
         <div
-          v-if="fieldConfig(field).break === 'after'"
-          class="hidden lg:col-span-2 lg:block"
-          aria-hidden="true"
-        />
-      </template>
+          v-for="row in group.rows"
+          :key="row.key"
+          :class="row.gridClass"
+        >
+          <template v-for="field in row.fields" :key="field">
+            <div :class="fieldWrapperClass(field, row.applyWrapperSpan)">
+              <label :for="fieldId(field)" class="block text-xs font-semibold text-slate-700 sm:text-[13px]">
+              {{ fieldConfig(field).label }}
+              <span v-if="isRequired(field)" class="text-red-600">*</span>
+              </label>
+
+            <div v-if="field === 'identification'" class="mt-1 flex items-stretch gap-2">
+              <input
+                :id="fieldId(field)"
+                :value="normalizedValue(field)"
+                :required="isRequired(field)"
+                :disabled="disabled"
+                type="text"
+                :class="['flex-1', inputClass(field, false)]"
+                :aria-invalid="Boolean(fieldError(field))"
+                :aria-describedby="fieldError(field) ? errorId(field) : undefined"
+                v-bind="validationAttributes(field)"
+                @input="updateField(field, $event.target.value)"
+                @blur="handleFieldBlur(field)"
+                @keydown.enter.prevent="handleLookup"
+              />
+
+              <button
+                type="button"
+                class="inline-flex shrink-0 items-center justify-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm font-semibold text-slate-800 shadow-sm transition hover:bg-slate-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-700 focus-visible:ring-offset-2 disabled:cursor-not-allowed disabled:border-slate-200 disabled:bg-slate-100 disabled:text-slate-400"
+                :disabled="disabled || !model.identification"
+                @click="handleLookup"
+              >
+                <FontAwesomeIcon :icon="['fas', 'magnifying-glass']" class="text-xs" aria-hidden="true" />
+                Buscar
+              </button>
+            </div>
+
+            <select
+              v-else-if="isSelect(field)"
+              :id="fieldId(field)"
+              :value="normalizedValue(field)"
+              :required="isRequired(field)"
+              :disabled="disabled"
+              :class="inputClass(field)"
+              :aria-invalid="Boolean(fieldError(field))"
+              :aria-describedby="fieldError(field) ? errorId(field) : undefined"
+              @change="updateField(field, $event.target.value)"
+              @blur="handleFieldBlur(field)"
+            >
+              <option v-if="fieldConfig(field).select_first_by_default !== true" value="">
+                Selecciona una opción
+              </option>
+              <option v-for="option in optionsFor(field)" :key="option.id" :value="option.id">
+                {{ option.description }}
+              </option>
+            </select>
+
+            <textarea
+              v-else-if="isTextarea(field)"
+              :id="fieldId(field)"
+              :value="normalizedValue(field)"
+              :required="isRequired(field)"
+              :disabled="disabled"
+              :rows="gridMode === 'hybrid' ? 1 : 2"
+              :class="inputClass(field)"
+              :aria-invalid="Boolean(fieldError(field))"
+              :aria-describedby="fieldError(field) ? errorId(field) : undefined"
+              v-bind="validationAttributes(field)"
+              @input="updateField(field, $event.target.value)"
+              @blur="handleFieldBlur(field)"
+            />
+
+            <input
+              v-else
+              :id="fieldId(field)"
+              :value="normalizedValue(field)"
+              :required="isRequired(field)"
+              :disabled="disabled"
+              :type="fieldConfig(field).type ?? 'text'"
+              :step="field === 'income' ? '0.01' : undefined"
+              :min="field === 'income' ? '0' : undefined"
+              :class="inputClass(field)"
+              :aria-invalid="Boolean(fieldError(field))"
+              :aria-describedby="fieldError(field) ? errorId(field) : undefined"
+              v-bind="validationAttributes(field)"
+              @input="updateField(field, $event.target.value)"
+              @blur="handleFieldBlur(field)"
+            />
+
+            <p v-if="fieldError(field)" :id="errorId(field)" class="mt-1 text-xs text-red-600">
+              {{ fieldError(field) }}
+            </p>
+            <p v-else-if="fieldHint(field)" class="mt-1 text-xs text-slate-500">
+              {{ fieldHint(field) }}
+            </p>
+
+            <p
+              v-if="field === 'identification' && lookupState?.message"
+              class="mt-2 inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1 text-xs font-medium"
+              :class="
+                lookupState.status === 'found'
+                  ? 'border-emerald-200 bg-emerald-50 text-emerald-800'
+                  : lookupState.status === 'not-found'
+                    ? 'border-slate-200 bg-slate-50 text-slate-600'
+                    : lookupState.status === 'loading'
+                      ? 'border-sky-200 bg-sky-50 text-sky-800'
+                      : 'border-red-200 bg-red-50 text-red-700'
+              "
+            >
+              <FontAwesomeIcon
+                v-if="lookupState.status === 'found'"
+                :icon="['fas', 'circle-check']"
+                aria-hidden="true"
+              />
+              <FontAwesomeIcon
+                v-else-if="lookupState.status === 'loading'"
+                :icon="['fas', 'spinner']"
+                class="animate-spin"
+                aria-hidden="true"
+              />
+              {{ lookupState.message }}
+            </p>
+            </div>
+            <div
+              v-if="row.applyWrapperSpan && fieldConfig(field).break === 'after'"
+              class="hidden lg:col-span-2 lg:block"
+              aria-hidden="true"
+            />
+          </template>
+        </div>
+      </div>
     </div>
   </section>
 </template>

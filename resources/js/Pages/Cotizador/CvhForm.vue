@@ -288,6 +288,12 @@ let chassisCheckSequence = 0;
 
 const tabs = computed(() => props.formConfiguration.tabs ?? []);
 const activeTab = ref(tabs.value[0]?.key ?? null);
+const activeTabIndex = computed(() =>
+  Math.max(0, tabs.value.findIndex((tab) => tab.key === activeTab.value))
+);
+const heroBannerRef = ref(null);
+const heroScrolledPast = ref(false);
+let heroObserver = null;
 const tabNavigation = ref(null);
 const tabButtonRefs = ref([]);
 const errorSummaryRef = ref(null);
@@ -409,6 +415,81 @@ const ownerFullName = computed(() =>
     props.quotation?.owner?.second_surname,
   ].filter(Boolean).join(' ')
 );
+
+const liveOwnerName = computed(() =>
+  [
+    form.owner?.first_name,
+    form.owner?.middle_name,
+    form.owner?.first_surname,
+    form.owner?.second_surname,
+  ].filter(Boolean).join(' ') || ownerFullName.value
+);
+
+const liveSelectedPlan = computed(() =>
+  (props.planConfiguration?.plans ?? []).find(
+    (plan) => Number(plan.id) === Number(planForm.plan_id ?? props.quotation?.plan_id)
+  ) ?? null
+);
+
+const heroSubtitle = computed(() => {
+  const parts = [];
+  const name = liveOwnerName.value;
+  const id = form.owner?.identification ?? props.quotation?.owner?.identification;
+  if (name) parts.push(`Titular: ${name}`);
+  if (id) parts.push(`Cédula ${id}`);
+  if (liveSelectedPlan.value) {
+    parts.push(`${liveSelectedPlan.value.name} (${formatCurrencyUsd(liveSelectedPlan.value.total_monthly_premium)} / mes)`);
+  }
+  return parts.length
+    ? parts.join(' · ')
+    : 'Completa los datos del titular, compara planes y genera tu solicitud de seguro.';
+});
+
+const livePaymentMethodName = computed(() =>
+  localCatalogs.paymentMethods?.find(
+    (method) => Number(method.id) === Number(form.payment_method_id)
+  )?.description ?? null
+);
+
+const liveAgencyName = computed(() =>
+  localCatalogs.agencies?.find(
+    (agency) => Number(agency.id) === Number(form.agency_id)
+  )?.name ?? null
+);
+
+const liveBeneficiaryParticipation = computed(() =>
+  (form.beneficiaries ?? []).reduce(
+    (total, item) => total + Number(item.participation_percentage || 0),
+    0
+  )
+);
+
+const liveEmissionMilestones = computed(() => {
+  const hasGeneratedPdf = Object.keys(props.quotation?.document_files ?? {}).length > 0
+    || ['pendiente-respaldo', 'pendiente', 'pendiente-envio-proveedor', 'finalizado'].includes(props.quotation?.status?.slug);
+  return [
+    { key: 'initial', label: 'Datos iniciales guardados', done: quotationSaved.value },
+    { key: 'plan', label: 'Plan seleccionado', done: Boolean(props.quotation?.plan_id) },
+    { key: 'pdf', label: 'Solicitud PDF generada', done: hasGeneratedPdf },
+    { key: 'sise', label: 'Enviado a SISE', done: Boolean(siseState.value?.sent) },
+  ];
+});
+
+const liveCompletionPercent = computed(() => {
+  const items = liveEmissionMilestones.value;
+  const doneCount = items.filter((item) => item.done).length;
+  return Math.round((doneCount / Math.max(1, items.length)) * 100);
+});
+
+const formatCurrencyUsd = (value) => {
+  if (value === null || value === undefined || value === '') return '—';
+  return Number(value).toLocaleString('es-EC', {
+    style: 'currency',
+    currency: 'USD',
+    minimumFractionDigits: 2,
+    maximumFractionDigits: 2,
+  });
+};
 
 const confirmLeaveToIndex = (event) => {
   if ((form.isDirty || planForm.isDirty || vehicleForm.isDirty) && !isReadOnly.value) {
@@ -1116,6 +1197,15 @@ const submitActiveTab = () => {
 
 onMounted(() => {
   window.addEventListener('keydown', handleDuplicateModalKeydown);
+  if (typeof IntersectionObserver !== 'undefined' && heroBannerRef.value) {
+    heroObserver = new IntersectionObserver(
+      (entries) => {
+        heroScrolledPast.value = !entries[0].isIntersecting;
+      },
+      { threshold: 0.05 }
+    );
+    heroObserver.observe(heroBannerRef.value);
+  }
   loadClientDependentCities('owner');
 
   if (!form.payer_is_owner) {
@@ -1128,6 +1218,7 @@ onMounted(() => {
 });
 
 onBeforeUnmount(() => {
+  heroObserver?.disconnect();
   window.removeEventListener('keydown', handleDuplicateModalKeydown);
 });
 </script>
@@ -1136,40 +1227,110 @@ onBeforeUnmount(() => {
   <Head :title="product.name" />
 
   <AuthenticatedLayout>
-    <main class="mx-auto max-w-7xl px-4 py-6 sm:px-6 lg:px-8">
-      <div class="mb-6 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-        <div>
-          <h1 class="text-2xl font-semibold text-slate-900">{{ product.name }}</h1>
-          <div class="mt-1 flex flex-wrap items-center gap-2 text-sm text-slate-600">
-            <span>Cotizador {{ product.identifier }}</span>
-            <template v-if="quotation?.id">
-              <span aria-hidden="true">·</span>
-              <span class="font-medium text-slate-800">Cotización #{{ quotation.id }}</span>
-              <span
-                v-if="quotation?.status?.description"
-                class="inline-flex items-center rounded-full px-2.5 py-0.5 text-xs font-semibold"
-                :class="
-                  isReadOnly
-                    ? 'bg-slate-200 text-slate-800'
-                    : 'bg-sky-100 text-sky-900'
-                "
-              >
-                {{ quotation.status.description }}
-              </span>
-              <span v-if="ownerFullName" class="text-slate-600">· {{ ownerFullName }}</span>
-            </template>
+    <div class="font-fintech">
+      <!-- Opción A: tira resumen compacta sticky al hacer scroll (h-0 para CLS=0) -->
+      <div class="sticky top-0 z-30 hidden h-0 overflow-visible md:block" :aria-hidden="!heroScrolledPast">
+        <div
+          class="flex h-14 items-center justify-between gap-4 border-b border-white/15 bg-marine px-4 text-white shadow-lg transition duration-150 motion-reduce:transition-none sm:px-6 lg:px-8"
+          :class="heroScrolledPast ? 'pointer-events-auto translate-y-0 opacity-100' : 'pointer-events-none -translate-y-full opacity-0'"
+        >
+          <div class="flex min-w-0 items-center gap-2.5 overflow-hidden">
+            <strong class="shrink-0 text-sm font-extrabold tracking-tight text-white">{{ product.name }}</strong>
+            <span class="inline-flex shrink-0 items-center whitespace-nowrap rounded-full bg-white/15 px-2.5 py-0.5 text-xs font-semibold text-sky-100">
+              {{ product.identifier }}<template v-if="quotation?.id"> · #{{ quotation.id }}</template>
+            </span>
+            <span v-if="liveOwnerName || form.owner?.identification" class="truncate text-xs text-sky-100/90">
+              {{ liveOwnerName || 'Titular pendiente' }}<template v-if="form.owner?.identification"> · {{ form.owner.identification }}</template>
+            </span>
+          </div>
+
+          <div class="flex shrink-0 items-center gap-2.5">
+            <span
+              v-if="liveSelectedPlan"
+              class="inline-flex shrink-0 items-center whitespace-nowrap rounded-full bg-sky-400/20 px-2.5 py-0.5 text-xs font-bold text-sky-100 ring-1 ring-sky-300/35 tabular-nums"
+            >
+              {{ liveSelectedPlan.name }} · {{ formatCurrencyUsd(liveSelectedPlan.total_monthly_premium) }}/mes
+            </span>
+            <span
+              v-if="quotation?.status?.description"
+              class="inline-flex shrink-0 items-center whitespace-nowrap rounded-full px-2.5 py-0.5 text-xs font-semibold"
+              :class="
+                isReadOnly
+                  ? 'bg-amber-400/20 text-amber-100 ring-1 ring-amber-300/40'
+                  : 'bg-emerald-400/20 text-emerald-100 ring-1 ring-emerald-300/40'
+              "
+            >
+              {{ quotation.status.description }}
+            </span>
+            <Link
+              :href="cotizadorRoute('cotizadores.index')"
+              :tabindex="heroScrolledPast ? 0 : -1"
+              class="inline-flex shrink-0 items-center justify-center rounded-lg border border-white/25 bg-white/10 px-3 py-1.5 text-xs font-semibold text-white transition hover:bg-white/20 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-200"
+              @click="confirmLeaveToIndex"
+            >
+              <FontAwesomeIcon :icon="['fas', 'chevron-left']" class="mr-1.5 text-[10px]" aria-hidden="true" />
+              Volver
+            </Link>
           </div>
         </div>
-
-        <Link
-          :href="cotizadorRoute('cotizadores.index')"
-          class="inline-flex items-center justify-center rounded-lg border border-slate-200 bg-white px-4 py-2 text-sm font-medium text-slate-700 shadow-sm transition hover:bg-slate-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-700 focus-visible:ring-offset-2"
-          @click="confirmLeaveToIndex"
-        >
-          <FontAwesomeIcon :icon="['fas', 'chevron-left']" class="mr-2 text-xs" aria-hidden="true" />
-          Volver
-        </Link>
       </div>
+
+      <main class="mx-auto max-w-7xl px-4 py-5 sm:px-6 lg:px-8">
+      <header ref="heroBannerRef" class="mb-5 overflow-hidden rounded-2xl bg-gradient-to-r from-marine via-marine-soft to-sky-700 p-5 text-white shadow-sm sm:p-6">
+        <div class="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
+          <div class="flex items-start gap-4">
+            <div class="flex h-12 w-12 shrink-0 items-center justify-center rounded-xl bg-white/15 text-sky-100 ring-1 ring-white/20">
+              <FontAwesomeIcon
+                v-if="sectionConfigured('vehicle')"
+                :icon="['fas', 'car']"
+                class="text-xl"
+                aria-hidden="true"
+              />
+              <svg v-else viewBox="0 0 24 24" class="h-6 w-6" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true">
+                <path stroke-linecap="round" stroke-linejoin="round" d="M12 3 4 6v6c0 5 3.4 8.5 8 9.8 4.6-1.3 8-4.8 8-9.8V6l-8-3Z" />
+                <path stroke-linecap="round" stroke-linejoin="round" d="m9.5 12 1.8 1.8 3.7-3.8" />
+              </svg>
+            </div>
+            <div>
+              <div class="flex flex-wrap items-center gap-2">
+                <span class="inline-flex items-center rounded-full bg-white/15 px-2.5 py-0.5 text-xs font-semibold tracking-wide text-sky-100">
+                  Cotizador · {{ product.identifier }}
+                </span>
+                <span
+                  v-if="quotation?.id"
+                  class="inline-flex items-center rounded-full bg-white/15 px-2.5 py-0.5 text-xs font-semibold text-white ring-1 ring-white/20 tabular-nums"
+                >
+                  Cotización #{{ quotation.id }}
+                </span>
+                <span
+                  v-if="quotation?.status?.description"
+                  class="inline-flex items-center rounded-full px-2.5 py-0.5 text-xs font-semibold"
+                  :class="
+                    isReadOnly
+                      ? 'bg-amber-400/20 text-amber-100 ring-1 ring-amber-300/40'
+                      : 'bg-emerald-400/20 text-emerald-100 ring-1 ring-emerald-300/40'
+                  "
+                >
+                  {{ quotation.status.description }}
+                </span>
+              </div>
+              <h1 class="mt-2 text-xl font-extrabold tracking-tight text-white sm:text-2xl">{{ product.name }}</h1>
+              <p class="mt-1 text-xs text-sky-100/95 sm:text-sm tabular-nums">
+                {{ heroSubtitle }}
+              </p>
+            </div>
+          </div>
+
+          <Link
+            :href="cotizadorRoute('cotizadores.index')"
+            class="inline-flex shrink-0 items-center justify-center rounded-xl border border-white/25 bg-white/10 px-4 py-2 text-sm font-medium text-white backdrop-blur-sm transition hover:bg-white/20 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white focus-visible:ring-offset-2 focus-visible:ring-offset-marine"
+            @click="confirmLeaveToIndex"
+          >
+            <FontAwesomeIcon :icon="['fas', 'chevron-left']" class="mr-2 text-xs" aria-hidden="true" />
+            Volver
+          </Link>
+        </div>
+      </header>
 
       <div
         v-if="flashSuccess"
@@ -1217,9 +1378,9 @@ onBeforeUnmount(() => {
         Esta cotización se encuentra en estado <strong>{{ quotation?.status?.description ?? quotation?.status?.slug }}</strong> y es de solo lectura.
       </div>
 
-      <div ref="tabNavigation" class="mb-4 scroll-mt-4 overflow-x-auto">
+      <div ref="tabNavigation" class="mb-5 scroll-mt-20 rounded-2xl border border-slate-200 bg-white p-2 shadow-sm">
         <div
-          class="flex min-w-max gap-2 border-b border-slate-200"
+          class="flex flex-wrap gap-1.5 md:grid md:grid-cols-[1.3fr_1fr_1fr] lg:grid-cols-3 lg:gap-2"
           role="tablist"
           aria-label="Pasos de cotización"
         >
@@ -1233,38 +1394,41 @@ onBeforeUnmount(() => {
             :aria-selected="activeTab === tab.key"
             aria-controls="cotizador-tab-panel"
             :tabindex="activeTab === tab.key ? 0 : -1"
-            class="inline-flex items-center gap-1.5 border-b-2 px-2.5 py-3 text-xs font-medium transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-700 focus-visible:ring-inset sm:gap-2 sm:px-4 sm:text-sm"
+            class="flex items-center justify-center gap-2 rounded-xl px-3 py-2.5 text-xs font-semibold transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-700 sm:justify-start sm:px-4 sm:text-sm"
             :class="[
               activeTab === tab.key
-                ? 'border-sky-600 text-sky-700'
-                : 'border-transparent text-slate-600',
-              !canOpenTab(tab.key) ? 'cursor-not-allowed opacity-50' : 'hover:text-slate-900',
+                ? 'bg-marine text-white shadow-sm'
+                : isTabCompleted(tab.key)
+                  ? 'text-emerald-700 hover:bg-emerald-50/70'
+                  : 'text-slate-600',
+              !canOpenTab(tab.key) ? 'cursor-not-allowed opacity-50' : activeTab !== tab.key ? 'hover:bg-slate-50 hover:text-slate-900' : '',
             ]"
             :disabled="!canOpenTab(tab.key)"
             @click="activateTab(tab.key)"
             @keydown="handleTabKeydown($event, tabIndex)"
           >
             <span
-              class="inline-flex h-5 w-5 items-center justify-center rounded-full text-xs font-semibold"
+              class="inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-lg text-xs font-bold transition"
               :class="
                 activeTab === tab.key
-                  ? 'bg-sky-700 text-white'
+                  ? 'bg-white/20 text-white'
                   : isTabCompleted(tab.key)
-                    ? 'bg-emerald-100 text-emerald-800'
-                    : 'bg-slate-200 text-slate-700'
+                    ? 'bg-emerald-100 text-emerald-700'
+                    : 'bg-slate-200/70 text-slate-700'
               "
             >
               <FontAwesomeIcon v-if="isTabCompleted(tab.key) && activeTab !== tab.key" :icon="['fas', 'circle-check']" aria-hidden="true" />
               <template v-else>{{ tabIndex + 1 }}</template>
             </span>
-            {{ tab.label }}
+            <span class="truncate">{{ tab.label }}</span>
           </button>
         </div>
       </div>
 
       <form
+        id="cotizador-main-form"
         novalidate
-        class="rounded-xl border border-slate-200 bg-white shadow-sm"
+        class="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm"
         @submit.prevent="submitActiveTab"
         @keydown.enter="handleFormKeydown"
       >
@@ -1300,6 +1464,7 @@ onBeforeUnmount(() => {
             :errors="form.errors"
             :lookup-state="lookupStates.owner"
             error-prefix="owner"
+            grid-mode="hybrid"
             :disabled="form.processing || isReadOnly"
             @lookup="lookupClient('owner')"
           />
@@ -1349,29 +1514,34 @@ onBeforeUnmount(() => {
             :errors="form.errors"
             :lookup-state="lookupStates.payer"
             error-prefix="payer"
+            grid-mode="hybrid"
             :disabled="form.processing || isReadOnly"
             @lookup="lookupClient('payer')"
           />
 
-          <section v-if="sectionEnabled('initial', 'payment')" class="rounded-xl border border-slate-200 p-4 sm:p-5">
-            <div class="mb-4 border-b border-slate-200 pb-3">
-              <h2 class="text-lg font-semibold text-sky-900">Datos de pago</h2>
+          <section v-if="sectionEnabled('initial', 'payment')" class="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
+            <div class="flex items-center gap-3 border-b border-slate-200 bg-slate-50/80 px-4 py-3.5 sm:px-5">
+              <span class="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-sky-100 text-sky-800">
+                <FontAwesomeIcon :icon="['fas', 'money-bill-transfer']" aria-hidden="true" />
+              </span>
+              <div>
+                <h2 class="text-base font-bold text-marine sm:text-lg">Datos de pago</h2>
+                <p class="text-xs text-slate-600">Sección independiente para configurar la forma de pago y la agencia asignada.</p>
+              </div>
             </div>
 
-            <div class="grid grid-cols-1 gap-5 md:grid-cols-2">
-
-
+            <div class="grid grid-cols-1 gap-4 p-4 sm:p-5 md:grid-cols-2">
               <div>
                 <label
                   for="payment_method_id"
-                  class="mb-1 block text-sm font-medium text-slate-700"
+                  class="mb-1 block text-xs font-semibold text-slate-700 sm:text-[13px]"
                 >
                   Forma de pago <span class="text-red-600">*</span>
                 </label>
                 <select
                   id="payment_method_id"
                   v-model="form.payment_method_id"
-                  class="block w-full rounded-md border-slate-300 text-sm shadow-sm focus:border-sky-500 focus:ring-sky-500"
+                  class="block w-full rounded-lg border-slate-300 text-sm shadow-sm focus:border-sky-600 focus:ring-sky-600"
                   :class="{ 'border-red-500 bg-red-50/20': paymentError('payment_method_id') }"
                   :disabled="form.processing || isReadOnly"
                   :aria-invalid="Boolean(paymentError('payment_method_id'))"
@@ -1399,56 +1569,14 @@ onBeforeUnmount(() => {
                 </p>
               </div>
 
-              <template v-if="requiresAccountDetails">
-                <div>
-                  <label for="payment_account_type" class="mb-1 block text-sm font-medium text-slate-700">
-                    Tipo de cuenta <span class="text-red-600">*</span>
-                  </label>
-                  <input
-                    id="payment_account_type"
-                    :value="form.payment_account_type === 'AHO' ? 'Cuenta de ahorros (AHO)' : form.payment_account_type"
-                    type="text"
-                    readonly
-                    class="block w-full rounded-md border-slate-300 bg-slate-100 text-sm text-slate-700 shadow-sm"
-                    aria-label="Tipo de cuenta de ahorros"
-                  />
-                </div>
-                <div>
-                  <label for="payment_account_number" class="mb-1 block text-sm font-medium text-slate-700">
-                    Número de cuenta <span class="text-red-600">*</span>
-                  </label>
-                  <input
-                    id="payment_account_number"
-                    v-model="form.payment_account_number"
-                    type="text"
-                    inputmode="numeric"
-                    autocomplete="off"
-                    maxlength="40"
-                    placeholder="Ingresa la cuenta del pagador"
-                    class="block w-full rounded-md border-slate-300 text-sm shadow-sm focus:border-sky-500 focus:ring-sky-500"
-                    :class="{ 'border-red-500 bg-red-50/20': paymentError('payment_account_number') }"
-                    :aria-invalid="Boolean(paymentError('payment_account_number'))"
-                    :aria-describedby="
-                      paymentError('payment_account_number') ? 'payment_account_number-error' : undefined
-                    "
-                    :disabled="form.processing || isReadOnly"
-                    @input="form.payment_account_number = form.payment_account_number.replace(/\D/g, '')"
-                    @change="clearPaymentError('payment_account_number')"
-                  />
-                  <p v-if="paymentError('payment_account_number')" id="payment_account_number-error" class="mt-1 text-sm text-red-600">
-                    {{ paymentError('payment_account_number') }}
-                  </p>
-                </div>
-              </template>
-
-                            <div>
-                <label for="agency_id" class="mb-1 block text-sm font-medium text-slate-700">
+              <div>
+                <label for="agency_id" class="mb-1 block text-xs font-semibold text-slate-700 sm:text-[13px]">
                   Agencia <span class="text-red-600">*</span>
                 </label>
                 <select
                   id="agency_id"
                   v-model="form.agency_id"
-                  class="block w-full rounded-md border-slate-300 text-sm shadow-sm focus:border-sky-500 focus:ring-sky-500"
+                  class="block w-full rounded-lg border-slate-300 text-sm shadow-sm focus:border-sky-600 focus:ring-sky-600"
                   :class="{ 'border-red-500 bg-red-50/20': paymentError('agency_id') }"
                   :disabled="form.processing || isReadOnly"
                   :aria-invalid="Boolean(paymentError('agency_id'))"
@@ -1479,6 +1607,48 @@ onBeforeUnmount(() => {
                   No tienes agencias asignadas vigentes para esta fecha. Solicita que revisen la asignación de tu ejecutivo.
                 </p>
               </div>
+
+              <template v-if="requiresAccountDetails">
+                <div>
+                  <label for="payment_account_type" class="mb-1 block text-xs font-semibold text-slate-700 sm:text-[13px]">
+                    Tipo de cuenta <span class="text-red-600">*</span>
+                  </label>
+                  <input
+                    id="payment_account_type"
+                    :value="form.payment_account_type === 'AHO' ? 'Cuenta de ahorros (AHO)' : form.payment_account_type"
+                    type="text"
+                    readonly
+                    class="block w-full rounded-lg border-slate-300 bg-slate-100 text-sm text-slate-700 shadow-sm"
+                    aria-label="Tipo de cuenta de ahorros"
+                  />
+                </div>
+                <div>
+                  <label for="payment_account_number" class="mb-1 block text-xs font-semibold text-slate-700 sm:text-[13px]">
+                    Número de cuenta <span class="text-red-600">*</span>
+                  </label>
+                  <input
+                    id="payment_account_number"
+                    v-model="form.payment_account_number"
+                    type="text"
+                    inputmode="numeric"
+                    autocomplete="off"
+                    maxlength="40"
+                    placeholder="Ingresa la cuenta del pagador"
+                    class="block w-full rounded-lg border-slate-300 text-sm tabular-nums shadow-sm focus:border-sky-600 focus:ring-sky-600"
+                    :class="{ 'border-red-500 bg-red-50/20': paymentError('payment_account_number') }"
+                    :aria-invalid="Boolean(paymentError('payment_account_number'))"
+                    :aria-describedby="
+                      paymentError('payment_account_number') ? 'payment_account_number-error' : undefined
+                    "
+                    :disabled="form.processing || isReadOnly"
+                    @input="form.payment_account_number = form.payment_account_number.replace(/\D/g, '')"
+                    @change="clearPaymentError('payment_account_number')"
+                  />
+                  <p v-if="paymentError('payment_account_number')" id="payment_account_number-error" class="mt-1 text-sm text-red-600">
+                    {{ paymentError('payment_account_number') }}
+                  </p>
+                </div>
+              </template>
             </div>
           </section>
         </div>
@@ -1622,8 +1792,35 @@ onBeforeUnmount(() => {
           id="cotizador-tab-panel"
           role="tabpanel"
           :aria-labelledby="`tab-${activeTab}`"
-          class="p-5 sm:p-6"
+          class="space-y-6 p-5 sm:p-6"
         >
+          <div class="rounded-2xl border border-slate-200 bg-slate-50/80 p-4">
+            <p class="mb-3 text-xs font-semibold uppercase tracking-wider text-slate-600">
+              Progreso de emisión
+            </p>
+            <ol class="grid grid-cols-2 gap-3 sm:grid-cols-4">
+              <li
+                v-for="(milestone, idx) in liveEmissionMilestones"
+                :key="`summary-ms-${milestone.key}`"
+                class="flex items-center gap-2 rounded-xl border px-3 py-2 text-xs font-medium"
+                :class="
+                  milestone.done
+                    ? 'border-emerald-200 bg-emerald-50 text-emerald-900'
+                    : 'border-slate-200 bg-white text-slate-600'
+                "
+              >
+                <span
+                  class="inline-flex h-5 w-5 shrink-0 items-center justify-center rounded-full text-xs font-bold"
+                  :class="milestone.done ? 'bg-emerald-600 text-white' : 'bg-slate-200 text-slate-700'"
+                >
+                  <FontAwesomeIcon v-if="milestone.done" :icon="['fas', 'circle-check']" aria-hidden="true" />
+                  <template v-else>{{ idx + 1 }}</template>
+                </span>
+                <span>{{ milestone.label }}</span>
+              </li>
+            </ol>
+          </div>
+
           <QuotationSummary
             v-if="sectionEnabled('summary', 'summary')"
             :quotation="quotation"
@@ -1765,67 +1962,87 @@ onBeforeUnmount(() => {
             </h2>
           </div>
         </div>
+      </form>
+      </main>
 
-        <div
-          class="flex flex-col-reverse gap-3 border-t border-slate-200 bg-slate-50 px-5 py-4 sm:flex-row sm:items-center sm:justify-between sm:px-6"
-        >
-          <button
-            type="button"
-            class="inline-flex items-center justify-center rounded-lg border border-slate-200 bg-white px-4 py-2 text-sm font-medium text-slate-700 shadow-sm transition hover:bg-slate-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-700 focus-visible:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-50"
-            :disabled="!canActivatePreviousTab || form.processing || vehicleForm.processing || planForm.processing"
-            @click="activatePreviousTab"
-          >
-            <FontAwesomeIcon :icon="['fas', 'chevron-left']" class="mr-2 text-xs" aria-hidden="true" />
-            Atrás
-          </button>
-
-          <button
-            v-if="activeTabConfiguration?.submit && !isReadOnly"
-            type="submit"
-            class="inline-flex items-center justify-center rounded-lg bg-sky-700 px-5 py-2 text-sm font-semibold text-white shadow-sm transition hover:bg-sky-800 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-700 focus-visible:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-60"
-            :disabled="form.processing || vehicleForm.processing || planForm.processing"
-          >
-            <FontAwesomeIcon
-              v-if="form.processing || vehicleForm.processing || planForm.processing"
-              :icon="['fas', 'spinner']"
-              class="mr-2 animate-spin"
-              aria-hidden="true"
-            />
-            Siguiente
-          </button>
-
-          <div
-            v-else-if="sectionEnabled(activeTab, 'sise') && !isReadOnly"
-            class="flex flex-col items-stretch gap-2 sm:flex-row sm:items-center"
-          >
-            <span v-if="!canSendToSise && !siseState.sent" class="text-xs text-slate-600">
-              Genera la solicitud PDF para habilitar el envío.
+      <!-- Único Dock Inferior estilo Propuesta C (acciones + estado complementario sin duplicidad) -->
+      <footer
+        class="sticky bottom-0 z-20 border-t border-slate-200 bg-white px-4 py-2.5 shadow-[0_-6px_18px_rgba(15,23,42,0.06)] sm:px-6 lg:px-8"
+        aria-label="Acciones de etapa y estado rápido"
+      >
+        <div class="mx-auto flex max-w-7xl items-center justify-between gap-4">
+          <div class="hidden flex-wrap items-center gap-4 text-xs text-slate-600 md:flex sm:text-sm">
+            <span class="inline-flex items-center rounded-full border border-slate-200 bg-slate-50 px-3 py-1 font-semibold text-marine">
+              Paso {{ activeTabIndex + 1 }} de {{ tabs.length }} · {{ activeTabConfiguration?.label }}
             </span>
+            <span v-if="sectionConfigured('beneficiaries')" class="tabular-nums">
+              Beneficiarios: <strong class="text-slate-900">{{ form.beneficiaries?.length ?? 0 }} ({{ liveBeneficiaryParticipation.toFixed(0) }}%)</strong>
+            </span>
+            <span v-if="sectionConfigured('insurability')">
+              Asegurabilidad: <strong :class="form.insurability?.has_conditions ? 'text-amber-800' : 'text-slate-900'">{{ form.insurability?.has_conditions ? 'Sí (con detalle)' : 'No' }}</strong>
+            </span>
+          </div>
+
+          <div class="flex w-full items-center justify-end gap-2.5 md:w-auto">
             <button
-              v-if="canSendToSise"
               type="button"
-              class="inline-flex items-center justify-center rounded-lg bg-sky-700 px-5 py-2 text-sm font-semibold text-white shadow-sm transition hover:bg-sky-800 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-700 focus-visible:ring-offset-2 disabled:cursor-not-allowed disabled:bg-emerald-700 disabled:opacity-80"
-              :disabled="siseForm.processing || siseState.sent || !requiredAttachmentsComplete"
-              @click="sendToSise"
+              class="inline-flex min-h-11 flex-1 items-center justify-center rounded-lg border border-slate-300 bg-white px-4 py-2 text-sm font-semibold text-slate-800 shadow-sm transition hover:bg-slate-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-700 focus-visible:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-45 md:min-h-10 md:flex-none"
+              :disabled="!canActivatePreviousTab || form.processing || vehicleForm.processing || planForm.processing"
+              @click="activatePreviousTab"
+            >
+              <FontAwesomeIcon :icon="['fas', 'chevron-left']" class="mr-2 text-xs" aria-hidden="true" />
+              Atrás
+            </button>
+
+            <button
+              v-if="activeTabConfiguration?.submit && !isReadOnly"
+              type="submit"
+              form="cotizador-main-form"
+              class="inline-flex min-h-11 flex-1 items-center justify-center rounded-lg bg-sky-700 px-5 py-2 text-sm font-semibold text-white shadow-sm transition hover:bg-sky-800 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-700 focus-visible:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-60 md:min-h-10 md:flex-none"
+              :disabled="form.processing || vehicleForm.processing || planForm.processing"
             >
               <FontAwesomeIcon
-                :icon="
-                  siseForm.processing
-                    ? ['fas', 'spinner']
-                    : siseState.sent
-                      ? ['fas', 'circle-check']
-                      : ['fas', 'arrow-right']
-                "
-                class="mr-2"
-                :class="{ 'animate-spin': siseForm.processing }"
+                v-if="form.processing || vehicleForm.processing || planForm.processing"
+                :icon="['fas', 'spinner']"
+                class="mr-2 animate-spin"
                 aria-hidden="true"
               />
-              {{ siseForm.processing ? 'Enviando...' : siseState.sent ? 'Enviado' : 'Enviar' }}
+              Siguiente
             </button>
+
+            <div
+              v-else-if="sectionEnabled(activeTab, 'sise') && !isReadOnly"
+              class="flex flex-1 items-center justify-end gap-3 md:flex-none"
+            >
+              <span v-if="!canSendToSise && !siseState.sent" class="hidden text-xs text-slate-600 sm:inline">
+                Genera la solicitud PDF para habilitar el envío.
+              </span>
+              <button
+                v-if="canSendToSise"
+                type="button"
+                class="inline-flex min-h-11 flex-1 items-center justify-center rounded-lg bg-marine px-5 py-2 text-sm font-semibold text-white shadow-sm transition hover:bg-marine-soft focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-marine focus-visible:ring-offset-2 disabled:cursor-not-allowed disabled:bg-emerald-700 disabled:opacity-80 md:min-h-10 md:flex-none"
+                :disabled="siseForm.processing || siseState.sent || !requiredAttachmentsComplete"
+                @click="sendToSise"
+              >
+                <FontAwesomeIcon
+                  :icon="
+                    siseForm.processing
+                      ? ['fas', 'spinner']
+                      : siseState.sent
+                        ? ['fas', 'circle-check']
+                        : ['fas', 'arrow-right']
+                  "
+                  class="mr-2"
+                  :class="{ 'animate-spin': siseForm.processing }"
+                  aria-hidden="true"
+                />
+                {{ siseForm.processing ? 'Enviando...' : siseState.sent ? 'Enviado' : 'Enviar' }}
+              </button>
+            </div>
           </div>
         </div>
-      </form>
-    </main>
+      </footer>
+    </div>
 
     <Teleport to="body">
       <div

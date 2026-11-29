@@ -259,31 +259,31 @@ const creditRows = computed(() => {
 
 <template>
   <section>
-    <h2 class="mb-4 text-lg font-semibold text-sky-900">Resumen</h2>
+    <h2 class="mb-4 text-lg font-extrabold text-marine">Resumen</h2>
 
     <div class="space-y-5 text-xs text-slate-900 sm:text-sm">
       <SummaryBlock title="Datos del propietario" :rows="ownerRows" />
       <SummaryBlock v-if="showDetailedPayer" title="Datos del pagador" :rows="payerRows" />
-      <section v-else class="rounded-lg border border-slate-200 bg-white">
-        <h3 class="border-b border-slate-200 bg-slate-50 px-3 py-2 text-left font-semibold text-sky-900">Datos del pagador</h3>
-        <p class="px-3 py-2 text-slate-700">Mismo titular del seguro.</p>
+      <section v-else class="overflow-hidden rounded-xl border border-slate-200 bg-white">
+        <h3 class="border-b border-slate-200 bg-slate-50 px-3.5 py-2.5 text-left text-sm font-bold text-marine">Datos del pagador</h3>
+        <p class="px-3.5 py-2.5 text-slate-700">Mismo titular del seguro.</p>
       </section>
       <SummaryBlock title="Datos de pago" :rows="paymentRows" />
 
-      <section v-if="sectionEnabled('plans') && selectedPlan" class="rounded-lg border border-slate-200 bg-white">
-        <h3 class="border-b border-slate-200 bg-slate-50 px-3 py-2 text-left font-semibold text-sky-900">Plan seleccionado</h3>
-        <div class="grid grid-cols-2 gap-x-4 bg-white px-3 py-2">
-          <span class="font-semibold text-slate-600">Plan</span><span>{{ selectedPlan.name }}</span>
-          <span class="font-semibold text-slate-600">Prima neta mensual</span><span>{{ formatPremium(selectedPlan.net_monthly_premium) }}</span>
-          <span class="font-semibold text-slate-600">Prima total mensual</span><span class="font-semibold text-sky-900">{{ formatPremium(selectedPlan.total_monthly_premium) }}</span>
+      <section v-if="sectionEnabled('plans') && selectedPlan" class="overflow-hidden rounded-xl border border-slate-200 bg-white">
+        <h3 class="border-b border-slate-200 bg-slate-50 px-3.5 py-2.5 text-left text-sm font-bold text-marine">Plan seleccionado</h3>
+        <div class="grid grid-cols-2 gap-x-4 gap-y-1.5 bg-white px-3.5 py-2.5">
+          <span class="font-semibold text-slate-600">Plan</span><span class="font-semibold text-slate-900">{{ selectedPlan.name }}</span>
+          <span class="font-semibold text-slate-600">Prima neta mensual</span><span class="tabular-nums">{{ formatPremium(selectedPlan.net_monthly_premium) }}</span>
+          <span class="font-semibold text-slate-600">Prima total mensual</span><span class="font-extrabold text-marine tabular-nums">{{ formatPremium(selectedPlan.total_monthly_premium) }}</span>
         </div>
-        <div v-if="selectedPlanCoverageRows.length" class="border-t border-slate-200 overflow-x-auto">
+        <div v-if="selectedPlanCoverageRows.length" class="overflow-x-auto border-t border-slate-200">
           <table class="min-w-full text-xs sm:text-sm">
             <tbody>
               <tr v-for="(row, index) in selectedPlanCoverageRows" :key="`${row.type}-${row.description}-${index}`"
                 :class="row.type === 'group' ? 'bg-slate-100 font-semibold' : (index % 2 === 0 ? 'bg-white' : 'bg-slate-50')">
-                <th class="px-3 py-1.5 text-left font-medium" :style="{ paddingLeft: `${12 + row.depth * 16}px` }">{{ row.description }}</th>
-                <td v-if="row.type !== 'group'" class="px-3 py-1.5 text-right">
+                <th class="px-3.5 py-2 text-left font-medium" :style="{ paddingLeft: `${14 + row.depth * 16}px` }">{{ row.description }}</th>
+                <td v-if="row.type !== 'group'" class="px-3.5 py-2 text-right tabular-nums">
                   {{ row.selectedValue?.display_value || (row.selectedValue?.amount !== null && row.selectedValue?.amount !== undefined ? formatPremium(row.selectedValue.amount) : '-') }}
                 </td>
               </tr>
@@ -292,55 +292,55 @@ const creditRows = computed(() => {
         </div>
       </section>
 
-      <section v-if="sectionEnabled('beneficiaries')" class="rounded-lg border border-slate-200 bg-white">
-        <h3 class="border-b border-slate-200 bg-slate-50 px-3 py-2 text-left font-semibold text-sky-900">Datos del Beneficiario</h3>
+      <section v-if="sectionEnabled('beneficiaries')" class="overflow-hidden rounded-xl border border-slate-200 bg-white">
+        <h3 class="border-b border-slate-200 bg-slate-50 px-3.5 py-2.5 text-left text-sm font-bold text-marine">Datos del Beneficiario</h3>
         <div v-if="beneficiaries.length" class="overflow-x-auto">
           <table class="min-w-full text-xs sm:text-sm">
             <tbody>
               <template v-for="(beneficiary, index) in beneficiaries" :key="beneficiary.id ?? index">
                 <tr :class="index % 2 === 0 ? 'bg-slate-50' : 'bg-white'">
-                  <th class="px-2 py-1 text-left">Nombres y apellidos</th>
-                  <td class="px-2 py-1">{{ [beneficiary.client?.first_name, beneficiary.client?.middle_name, beneficiary.client?.first_surname, beneficiary.client?.second_surname].filter(Boolean).join(' ') || '—' }}</td>
-                  <th class="px-2 py-1 text-left">Tipo identificación</th>
-                  <td class="px-2 py-1">{{ optionLabel(catalogs.documentTypes, beneficiary.client?.identification_type_id) }}</td>
+                  <th class="px-3 py-1.5 text-left">Nombres y apellidos</th>
+                  <td class="px-3 py-1.5">{{ [beneficiary.client?.first_name, beneficiary.client?.middle_name, beneficiary.client?.first_surname, beneficiary.client?.second_surname].filter(Boolean).join(' ') || '—' }}</td>
+                  <th class="px-3 py-1.5 text-left">Tipo identificación</th>
+                  <td class="px-3 py-1.5">{{ optionLabel(catalogs.documentTypes, beneficiary.client?.identification_type_id) }}</td>
                 </tr>
                 <tr :class="index % 2 === 0 ? 'bg-slate-50' : 'bg-white'">
-                  <th class="px-2 py-1 text-left">Identificación</th>
-                  <td class="px-2 py-1">{{ display(beneficiary.client?.identification) }}</td>
-                  <th class="px-2 py-1 text-left">Fecha nacimiento</th>
-                  <td class="px-2 py-1">{{ display(beneficiary.client?.birth_date) }}</td>
+                  <th class="px-3 py-1.5 text-left">Identificación</th>
+                  <td class="px-3 py-1.5 tabular-nums">{{ display(beneficiary.client?.identification) }}</td>
+                  <th class="px-3 py-1.5 text-left">Fecha nacimiento</th>
+                  <td class="px-3 py-1.5 tabular-nums">{{ display(beneficiary.client?.birth_date) }}</td>
                 </tr>
                 <tr :class="index % 2 === 0 ? 'bg-slate-50' : 'bg-white'">
-                  <th class="px-2 py-1 text-left">Género</th>
-                  <td class="px-2 py-1">{{ optionLabel(catalogs.genders, beneficiary.client?.gender_id) }}</td>
-                  <th class="px-2 py-1 text-left">Celular</th>
-                  <td class="px-2 py-1">{{ display(beneficiary.client?.phone) }}</td>
+                  <th class="px-3 py-1.5 text-left">Género</th>
+                  <td class="px-3 py-1.5">{{ optionLabel(catalogs.genders, beneficiary.client?.gender_id) }}</td>
+                  <th class="px-3 py-1.5 text-left">Celular</th>
+                  <td class="px-3 py-1.5 tabular-nums">{{ display(beneficiary.client?.phone) }}</td>
                 </tr>
                 <tr :class="index % 2 === 0 ? 'bg-slate-50' : 'bg-white'">
-                  <th class="px-2 py-1 text-left">Parentesco</th>
-                  <td class="px-2 py-1">{{ beneficiary.kinship }}</td>
-                  <th class="px-2 py-1 text-left">Participación</th>
-                  <td class="px-2 py-1">{{ Number(beneficiary.participation_percentage || 0).toFixed(2) }}%</td>
+                  <th class="px-3 py-1.5 text-left">Parentesco</th>
+                  <td class="px-3 py-1.5">{{ beneficiary.kinship }}</td>
+                  <th class="px-3 py-1.5 text-left">Participación</th>
+                  <td class="px-3 py-1.5 tabular-nums">{{ Number(beneficiary.participation_percentage || 0).toFixed(2) }}%</td>
                 </tr>
                 <tr :class="index % 2 === 0 ? 'bg-slate-50' : 'bg-white'">
-                  <th class="px-2 py-1 text-left">Dirección</th>
-                  <td colspan="3" class="px-2 py-1">{{ display(beneficiary.client?.residence_address) }}</td>
+                  <th class="px-3 py-1.5 text-left">Dirección</th>
+                  <td colspan="3" class="px-3 py-1.5">{{ display(beneficiary.client?.residence_address) }}</td>
                 </tr>
               </template>
             </tbody>
           </table>
         </div>
-        <div v-else class="bg-slate-50 px-3 py-2 text-center text-slate-500">Sin beneficiarios</div>
-        <div class="flex justify-end gap-8 bg-slate-100 px-3 py-2 font-semibold">
+        <div v-else class="bg-slate-50 px-3.5 py-2.5 text-center text-slate-500">Sin beneficiarios</div>
+        <div class="flex justify-end gap-8 border-t border-slate-200 bg-slate-50 px-3.5 py-2.5 font-bold text-marine tabular-nums">
           <span>Participación {{ beneficiaryParticipation.toFixed(2) }}%</span>
           <span>Cuántos {{ beneficiaries.length }}</span>
         </div>
       </section>
 
-      <section v-if="sectionEnabled('insurability')" class="rounded-lg border border-slate-200 bg-white">
-        <h3 class="border-b border-slate-200 bg-slate-50 px-3 py-2 text-left font-semibold text-sky-900">Asegurabilidad</h3>
-        <p class="px-3 py-2 text-left text-slate-700">{{ insurabilityQuestion }}</p>
-        <div class="border-t border-slate-100 bg-slate-50 px-3 py-2 text-left font-semibold text-slate-900">
+      <section v-if="sectionEnabled('insurability')" class="overflow-hidden rounded-xl border border-slate-200 bg-white">
+        <h3 class="border-b border-slate-200 bg-slate-50 px-3.5 py-2.5 text-left text-sm font-bold text-marine">Asegurabilidad</h3>
+        <p class="px-3.5 py-2.5 text-left text-slate-700">{{ insurabilityQuestion }}</p>
+        <div class="border-t border-slate-200 bg-slate-50 px-3.5 py-2.5 text-left font-bold text-slate-900">
           Respuesta: {{ yesNo(hasInsurabilityConditions) }}
         </div>
         <template v-if="hasInsurabilityConditions">

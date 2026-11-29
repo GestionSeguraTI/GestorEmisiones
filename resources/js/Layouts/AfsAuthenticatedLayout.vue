@@ -209,7 +209,7 @@ function logout() {
           </div>
         </details>
       </header>
-      <main class="min-h-0 flex-1 overflow-y-auto">
+      <main class="min-h-0 flex-1 scroll-pt-20 scroll-pb-24">
         <slot />
       </main>
     </div>
