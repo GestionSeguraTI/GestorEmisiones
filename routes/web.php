@@ -5,11 +5,11 @@ use App\Http\Controllers\Cotizador\CotizadoresController;
 use App\Http\Controllers\Cotizador\CredivehiculoController;
 use App\Http\Controllers\Cotizador\CredivehiculoHistoryController;
 use App\Http\Controllers\General\AgencyOrganizationController;
+use App\Http\Controllers\PublicLandingController;
 use Illuminate\Support\Facades\Route;
 use Inertia\Inertia;
 
-Route::get('/', fn () => redirect()->route(auth()->check() ? 'dashboard' : 'login'))
-    ->name('home');
+Route::get('/', PublicLandingController::class)->name('home');
 
 Route::get('/dashboard', fn () => Inertia::render('Afs/Home'))
     ->middleware('auth')
