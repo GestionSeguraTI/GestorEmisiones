@@ -7,6 +7,7 @@ use App\Models\Client;
 use App\Models\DatamallConsultation;
 use App\Services\ClientDisplayNameService;
 use Carbon\Carbon;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 use InvalidArgumentException;
 
@@ -90,19 +91,35 @@ class ClientLookupService
         return $response;
     }
 
-     public function findOrFetchByIdentification(
+    public function findOrFetchByIdentification(
         string $cedula,
         array $fields = [],
         ?string $connectionName = null,
     ): ?array {
         $cedula = $this->normalizeCedula($cedula);
-        $local = $this->findLocalByIdentification($cedula, $fields, $connectionName);
+        $targetConnection = $connectionName ?: config('database.default');
+        $local = $this->findLocalByIdentification($cedula, $fields, $targetConnection);
 
         if ($local) {
             return $local;
         }
 
-        $response = $this->searchDatoFastByIdentification($cedula, $connectionName);
+        if ($targetConnection !== 'core') {
+            $core = $this->findLocalByIdentification($cedula, $fields, 'core');
+
+            if ($core) {
+                $data = $this->mapCoreClientReferencesToConnection($core['data'], $targetConnection);
+                unset($data['id']);
+
+                return [
+                    'source' => 'core',
+                    'client_id' => null,
+                    'data' => $data,
+                ];
+            }
+        }
+
+        $response = $this->searchDatoFastByIdentification($cedula, $targetConnection);
 
         if ($response === []) {
             return null;
@@ -112,7 +129,7 @@ class ClientLookupService
         $clientData = $this->mapProviderDataToClient($response);
         $clientData['identification'] = trim((string) ($providerData['cedula'] ?? $cedula));
 
-        $client = $this->clientQuery($connectionName)->firstOrCreate(
+        $client = $this->clientQuery($targetConnection)->firstOrCreate(
             ['identification' => $clientData['identification']],
             $clientData + ['status' => true],
         );
@@ -122,6 +139,119 @@ class ClientLookupService
             'client_id' => (int) $client->getKey(),
             'data' => $this->projectClient($client, $fields),
         ];
+    }
+
+    private function mapCoreClientReferencesToConnection(array $data, string $targetConnection): array
+    {
+        foreach ([
+            'identification_type_id' => 'gen_document_types',
+            'gender_id' => 'gen_genders',
+            'marital_status_id' => 'gen_marital_statuses',
+            'occupation_id' => 'gen_occupations',
+            'birth_country_id' => 'gen_countries',
+        ] as $field => $table) {
+            if (array_key_exists($field, $data)) {
+                $data[$field] = $this->mapCatalogReferenceId($table, $data[$field], $targetConnection);
+            }
+        }
+
+        foreach ([
+            'residence_province_id' => 'province',
+            'birth_province_id' => 'province',
+            'residence_city_id' => 'city',
+            'birth_city_id' => 'city',
+        ] as $field => $type) {
+            if (! array_key_exists($field, $data)) {
+                continue;
+            }
+
+            $data[$field] = $type === 'province'
+                ? $this->mapProvinceReferenceId($data[$field], $targetConnection)
+                : $this->mapCityReferenceId($data[$field], $targetConnection);
+        }
+
+        return $data;
+    }
+
+    private function mapCatalogReferenceId(string $table, mixed $sourceId, string $targetConnection): ?int
+    {
+        if (! is_numeric($sourceId)) {
+            return null;
+        }
+
+        $unidosId = DB::connection('core')->table($table)
+            ->where('id', (int) $sourceId)
+            ->value('unidos_id');
+
+        if ($unidosId === null) {
+            return null;
+        }
+
+        $targetId = DB::connection($targetConnection)->table($table)
+            ->where('unidos_id', $unidosId)
+            ->value('id');
+
+        return $targetId === null ? null : (int) $targetId;
+    }
+
+    private function mapProvinceReferenceId(mixed $sourceId, string $targetConnection): ?int
+    {
+        if (! is_numeric($sourceId)) {
+            return null;
+        }
+
+        $sourceProvince = DB::connection('core')->table('gen_provinces')
+            ->where('id', (int) $sourceId)
+            ->first(['country_id', 'unidos_id']);
+
+        if (! $sourceProvince) {
+            return null;
+        }
+
+        $targetCountryId = $this->mapCatalogReferenceId(
+            'gen_countries',
+            $sourceProvince->country_id,
+            $targetConnection,
+        );
+
+        if ($targetCountryId === null) {
+            return null;
+        }
+
+        $targetId = DB::connection($targetConnection)->table('gen_provinces')
+            ->where('country_id', $targetCountryId)
+            ->where('unidos_id', $sourceProvince->unidos_id)
+            ->value('id');
+
+        return $targetId === null ? null : (int) $targetId;
+    }
+
+    private function mapCityReferenceId(mixed $sourceId, string $targetConnection): ?int
+    {
+        if (! is_numeric($sourceId)) {
+            return null;
+        }
+
+        $sourceCity = DB::connection('core')->table('gen_cities')
+            ->where('id', (int) $sourceId)
+            ->first(['province_id', 'unidos_id']);
+
+        if (! $sourceCity) {
+            return null;
+        }
+
+        $targetProvinceId = $this->mapProvinceReferenceId($sourceCity->province_id, $targetConnection);
+
+        if ($targetProvinceId === null) {
+            return null;
+        }
+
+        $targetId = DB::connection($targetConnection)->table('gen_cities')
+            ->where('province_id', $targetProvinceId)
+            ->where('unidos_id', $sourceCity->unidos_id)
+            ->value('id');
+
+        return $targetId === null ? null : (int) $targetId;
     }
 
     private function clientQuery(?string $connectionName)
