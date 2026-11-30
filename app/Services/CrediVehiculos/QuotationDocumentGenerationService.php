@@ -7,6 +7,7 @@ use App\Models\CrediVehiculos\Quotation;
 use App\Models\CrediVehiculos\QuotationFile;
 use App\Models\File;
 use App\Models\Product\Plan;
+use App\Models\Product\PlanDeductible;
 use App\Models\Product\Product;
 use App\Models\User;
 use App\Services\ClientDisplayNameService;
@@ -244,12 +245,13 @@ class QuotationDocumentGenerationService
             'owner' => $this->clientContext($quotation->owner),
             'payer' => $this->clientContext($quotation->payer),
             'payment_method' => $quotation->paymentMethod->description,
-            'document_date' => $documentDate,
-            'plan' => [
-                'name' => $plan->name,
-                'net_monthly_premium' => $plan->net_monthly_premium,
-                'total_monthly_premium' => $plan->total_monthly_premium,
+            'payment' => [
+                'account_number' => $quotation->payment_account_number,
+                'financial_entity' => $quotation->payment_financial_entity,
+                'account_type' => $quotation->payment_account_type,
             ],
+            'document_date' => $documentDate,
+            'plan' => $this->planDocumentContext($plan),
             'insurability' => [
                 'answer' => (bool) $quotation->has_insurability_conditions,
                 'details' => $quotation->insurabilityDetails
@@ -273,7 +275,16 @@ class QuotationDocumentGenerationService
                 ->all(),
             'coverages' => $this->coverageRows($product, $plan),
             'assistances' => $this->assistanceRows($product, $plan),
+            'deductibles' => $this->deductibleRows($plan),
         ];
+
+        foreach ($document['required_context'] ?? [] as $requiredPath) {
+            if (blank(data_get($context, $requiredPath))) {
+                throw ValidationException::withMessages([
+                    'document' => "Completa el dato requerido para generar el documento: {$requiredPath}.",
+                ]);
+            }
+        }
 
         $mapping = $document['mapping'] ?? $document;
 
@@ -358,6 +369,80 @@ class QuotationDocumentGenerationService
             ->get();
 
         return $this->flattenAssistanceNodes($nodes);
+    }
+
+    private function deductibleRows(Plan $plan): array
+    {
+        $nodes = PlanDeductible::on($plan->getConnectionName() ?? 'core')
+            ->where('pro_plan_id', $plan->id)
+            ->where('status', true)
+            ->orderBy('sort_order')
+            ->orderBy('id')
+            ->get();
+
+        return $this->flattenDeductibleNodes($nodes);
+    }
+
+    private function flattenDeductibleNodes(Collection $nodes, ?int $parentId = null, string $prefix = ''): array
+    {
+        $rows = [];
+
+        foreach ($nodes->where('parent_id', $parentId) as $node) {
+            $nodeName = trim((string) ($node->event ?: $node->display_value));
+            $name = implode(' - ', array_filter([$prefix, $nodeName]));
+
+            if ($node->node_type === 'group') {
+                array_push($rows, ...$this->flattenDeductibleNodes($nodes, (int) $node->id, $name));
+                continue;
+            }
+
+            $rows[] = [
+                'name' => $name,
+                'limit' => trim((string) ($node->display_value ?: $node->event)),
+            ];
+        }
+
+        return $rows;
+    }
+
+    private function planDocumentContext(Plan $plan): array
+    {
+        $netPremium = $plan->net_monthly_premium
+            ?? $this->premiumFromDescription($plan->description, 'Prima neta anual por asegurado');
+        $totalPremium = $plan->total_monthly_premium
+            ?? $this->premiumFromDescription($plan->description, 'Prima total anual por asegurado');
+        $scvsRate = (float) config('afs.cotizador_documents.costs.scvs_rate', 0.035);
+        $farmerRate = (float) config('afs.cotizador_documents.costs.farmer_insurance_rate', 0.005);
+        $scvsAmount = $netPremium === null ? null : round((float) $netPremium * $scvsRate, 2);
+        $farmerAmount = $netPremium === null ? null : round((float) $netPremium * $farmerRate, 2);
+        $issuanceFee = null;
+
+        if ($netPremium !== null && $totalPremium !== null
+            && config('afs.cotizador_documents.costs.issuance_fee_strategy') === 'reconcile_to_total') {
+            $issuanceFee = round((float) $totalPremium - (float) $netPremium - $scvsAmount - $farmerAmount, 2);
+        }
+
+        return [
+            'name' => $plan->name,
+            'display_name' => preg_replace('/^PLAN\s+/iu', '', $plan->name),
+            'description' => $plan->description,
+            'net_monthly_premium' => $plan->net_monthly_premium,
+            'total_monthly_premium' => $plan->total_monthly_premium,
+            'net_premium' => $netPremium,
+            'scvs_amount' => $scvsAmount,
+            'farmer_insurance_amount' => $farmerAmount,
+            'issuance_fee' => $issuanceFee,
+            'total_premium' => $totalPremium,
+        ];
+    }
+
+    private function premiumFromDescription(?string $description, string $label): ?float
+    {
+        if (! $description || ! preg_match('/'.preg_quote($label, '/').':\s*(?:USD\.?\s*)?([\d.,]+)/iu', $description, $matches)) {
+            return null;
+        }
+
+        return (float) str_replace(',', '', $matches[1]);
     }
 
     private function flattenAssistanceNodes(Collection $nodes, ?int $parentId = null, string $prefix = ''): array

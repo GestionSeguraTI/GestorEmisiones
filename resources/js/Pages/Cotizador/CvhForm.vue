@@ -175,6 +175,7 @@ const form = useForm({
   payment_method_id: props.quotation?.payment_method_id ?? null,
   payment_account_type: props.quotation?.payment_account_type ?? null,
   payment_account_number: props.quotation?.payment_account_number ?? '',
+  payment_financial_entity: props.quotation?.payment_financial_entity ?? '',
   owner: cloneClient(props.quotation?.owner),
   payer_is_owner: payerIsOwner.value,
   replace_existing: false,
@@ -246,12 +247,7 @@ const localCatalogs = reactive({
   insuranceTypes: [...(props.catalogs.insuranceTypes ?? [])],
 });
 
-const requiresAccountDetails = computed(() =>
-  props.connection === 'afs'
-  && localCatalogs.paymentMethods.some((method) =>
-    Number(method.id) === Number(form.payment_method_id) && method.slug === 'pago-a-cuentas'
-  )
-);
+const requiresAccountDetails = computed(() => props.connection === 'afs');
 
 const selectedPayerIdentification = computed(() =>
   form.payer_is_owner ? form.owner.identification : form.payer.identification
@@ -270,6 +266,7 @@ watch(requiresAccountDetails, (required) => {
   }
   form.payment_account_type = null;
   form.payment_account_number = '';
+  form.payment_financial_entity = '';
 }, { immediate: true });
 
 const loadingVehicleModels = ref(false);
@@ -1033,6 +1030,7 @@ const validatePayment = () => {
     requiredFields.push(
       ['payment_account_type', 'El tipo de cuenta es obligatorio.'],
       ['payment_account_number', 'El número de cuenta es obligatorio.'],
+      ['payment_financial_entity', 'La entidad financiera es obligatoria.'],
     );
   }
 
@@ -1625,7 +1623,7 @@ onBeforeUnmount(() => {
                 </div>
                 <div>
                   <label for="payment_account_number" class="mb-1 block text-xs font-semibold text-slate-700 sm:text-[13px]">
-                    Número de cuenta <span class="text-red-600">*</span>
+                    Número de cuenta o tarjeta <span class="text-red-600">*</span>
                   </label>
                   <input
                     id="payment_account_number"
@@ -1634,7 +1632,7 @@ onBeforeUnmount(() => {
                     inputmode="numeric"
                     autocomplete="off"
                     maxlength="40"
-                    placeholder="Ingresa la cuenta del pagador"
+                    placeholder="Ingresa la cuenta o tarjeta del pagador"
                     class="block w-full rounded-lg border-slate-300 text-sm tabular-nums shadow-sm focus:border-sky-600 focus:ring-sky-600"
                     :class="{ 'border-red-500 bg-red-50/20': paymentError('payment_account_number') }"
                     :aria-invalid="Boolean(paymentError('payment_account_number'))"
@@ -1647,6 +1645,28 @@ onBeforeUnmount(() => {
                   />
                   <p v-if="paymentError('payment_account_number')" id="payment_account_number-error" class="mt-1 text-sm text-red-600">
                     {{ paymentError('payment_account_number') }}
+                  </p>
+                </div>
+                <div>
+                  <label for="payment_financial_entity" class="mb-1 block text-xs font-semibold text-slate-700 sm:text-[13px]">
+                    Entidad financiera <span class="text-red-600">*</span>
+                  </label>
+                  <input
+                    id="payment_financial_entity"
+                    v-model="form.payment_financial_entity"
+                    type="text"
+                    autocomplete="organization"
+                    maxlength="150"
+                    placeholder="Ingresa el nombre de la entidad financiera"
+                    class="block w-full rounded-lg border-slate-300 text-sm shadow-sm focus:border-sky-600 focus:ring-sky-600"
+                    :class="{ 'border-red-500 bg-red-50/20': paymentError('payment_financial_entity') }"
+                    :aria-invalid="Boolean(paymentError('payment_financial_entity'))"
+                    :aria-describedby="paymentError('payment_financial_entity') ? 'payment_financial_entity-error' : undefined"
+                    :disabled="form.processing || isReadOnly"
+                    @change="clearPaymentError('payment_financial_entity')"
+                  />
+                  <p v-if="paymentError('payment_financial_entity')" id="payment_financial_entity-error" class="mt-1 text-sm text-red-600">
+                    {{ paymentError('payment_financial_entity') }}
                   </p>
                 </div>
               </template>

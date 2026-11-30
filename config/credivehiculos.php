@@ -98,8 +98,16 @@ return [
 
     'attachments' => [
         'types' => [
-            'certificados' => [
-                'label'         => 'Certificado',
+            'cotizacion' => [
+                'label'         => 'Cotización',
+                'multiple'      => false,
+                'max_files'     => 1,
+                'keep_previous' => true,
+                'max_kb'        => 2048,
+                'mimes'         => ['pdf'],
+            ],
+             'solicitud' => [
+                'label'         => 'Solicitud',
                 'multiple'      => false,
                 'max_files'     => 1,
                 'keep_previous' => true,
@@ -107,7 +115,7 @@ return [
                 'mimes'         => ['pdf'],
             ],
         ],
-        'required' => ['certificados'],
+        'required' => ['cotizacion','solicitud'],
         'optional' => [],
     ],
 

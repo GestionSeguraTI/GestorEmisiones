@@ -42,7 +42,7 @@ class Quotation extends Model
 
     public function resolveRouteBinding($value, $field = null)
     {
-        if (request()->routeIs('cotizadores.credivehiculos.history.*')) {
+        if (request()->routeIs('cotizadores.history.*', 'cotizadores.credivehiculos.history.*')) {
             $connection = app(CotizadorConnectionResolver::class)->fromRequest(request());
 
             return static::on($connection)
@@ -69,6 +69,7 @@ class Quotation extends Model
         'payment_method_id',
         'payment_account_type',
         'payment_account_number',
+        'payment_financial_entity',
         'vehicle_id',
         'vehicle_state_id',
         'insurance_type_id',

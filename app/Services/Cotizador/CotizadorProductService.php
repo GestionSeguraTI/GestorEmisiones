@@ -51,12 +51,13 @@ class CotizadorProductService
     private function availableQuery(): Builder
     {
         $configuration = $this->loadConfiguration();
+        $sponsorSlug = trim((string) ($configuration['app_sponsor_slug'] ?? ''));
         $channelSlugs = array_values(array_filter(
             (array) ($configuration['channel_slugs'] ?? []),
             fn (mixed $slug): bool => is_string($slug) && trim($slug) !== '',
         ));
 
-        return Product::on(self::PRODUCT_CONNECTION)
+        $query = Product::on(self::PRODUCT_CONNECTION)
             ->where('status', true)
             ->whereDate('valid_from', '<=', now())
             ->whereDate('valid_to', '>=', now())
@@ -65,6 +66,17 @@ class CotizadorProductService
                     ->where('pro_channel_nodes.status', true)
                     ->where('pro_product_channel.status', true);
             });
+
+        if ($sponsorSlug === '') {
+            return $query->whereRaw('1 = 0');
+        }
+
+        return $query->whereIn('gen_sponsor_id', function ($sponsors) use ($sponsorSlug): void {
+            $sponsors->select('id')
+                ->from('gen_sponsors')
+                ->where('slug', $sponsorSlug)
+                ->where('status', true);
+        });
     }
 
     private function loadConfiguration(): array

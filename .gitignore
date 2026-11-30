@@ -41,3 +41,12 @@ Homestead.json
 sdd/auditoria.md
 sdd/specs/operaciones/endosos/ruta.md
 /login.json
+
+# Herramientas de entorno, agentes y logs locales
+.gemini/
+.vscode/
+AGENTS.md
+GEMINI.md
+boost.json
+server.log
+vite.log

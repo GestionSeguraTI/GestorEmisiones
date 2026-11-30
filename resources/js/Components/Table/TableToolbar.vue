@@ -1,75 +1,87 @@
 <script setup>
-import TableSearch from './TableSearch.vue'
-import ActiveFilters from '@/Components/Filter/ActiveFilters.vue'
+import ActiveFilters from '@/Components/Filter/ActiveFilters.vue';
+
+import TableSearch from './TableSearch.vue';
 
 const props = defineProps({
   search: {
     type: String,
-    default: ''
+    default: '',
   },
   searchPlaceholder: {
     type: String,
-    default: 'Buscar en la tabla...'
+    default: 'Buscar en la tabla...',
   },
   searchFields: {
     type: Array,
-    default: () => []
+    default: () => [],
   },
   showSearch: {
     type: Boolean,
-    default: true
+    default: true,
   },
   filters: {
     type: Object,
-    default: () => ({})
+    default: () => ({}),
   },
   labels: {
     type: Object,
-    default: () => ({})
+    default: () => ({}),
   },
   options: {
     type: Object,
-    default: () => ({})
+    default: () => ({}),
   },
   emptyFilterText: {
     type: String,
-    default: undefined
+    default: undefined,
   },
   searchAlign: {
     type: String,
     default: 'left',
-    validator: (v) => ['left', 'right'].includes(v)
-  }
-})
+    validator: (v) => ['left', 'right'].includes(v),
+  },
+  searchWidthClass: {
+    type: String,
+    default: 'min-w-[200px] max-w-xs sm:w-64',
+  },
+  tone: {
+    type: String,
+    default: 'legacy',
+    validator: (v) => ['legacy', 'afs'].includes(v),
+  },
+});
 
 const emit = defineEmits([
   'update:search',
   'update:filters',
   'search',
   'remove-filter',
-  'clear-all'
-])
+  'clear-all',
+]);
 
 function onSearchInput(val) {
-  emit('update:search', val)
+  emit('update:search', val);
 }
 
 function onSearchEmit(payload) {
-  emit('search', payload)
+  emit('search', payload);
 }
 
 function onRemoveFilter(key) {
-  emit('remove-filter', key)
+  emit('remove-filter', key);
 }
 
 function onClearAll() {
-  emit('clear-all')
+  emit('clear-all');
 }
 </script>
 
 <template>
-  <div class="flex flex-col md:flex-row md:items-center justify-between gap-3 bg-white p-3 rounded-xl border shadow-sm select-none">
-    
+  <div
+    class="flex flex-col md:flex-row md:items-center justify-between gap-3 bg-white p-3.5 border shadow-sm"
+    :class="tone === 'afs' ? 'rounded-2xl border-slate-200' : 'rounded-xl select-none'"
+  >
     <!-- CASO 1: searchAlign === 'left' (Por defecto) -->
     <template v-if="searchAlign === 'left'">
       <!-- Lado Izquierdo / Central: Búsqueda rápida y Chips de filtros -->
@@ -81,13 +93,19 @@ function onClearAll() {
             :model-value="search"
             :placeholder="searchPlaceholder"
             :fields="searchFields"
+            :width-class="searchWidthClass"
+            :tone="tone"
             @update:model-value="onSearchInput"
             @search="onSearchEmit"
           />
         </slot>
 
         <!-- Divisor sutil si hay búsqueda y filtros -->
-        <div v-if="showSearch" class="hidden sm:block h-5 w-[1px] bg-gray-200"></div>
+        <div
+          v-if="showSearch"
+          class="hidden h-5 w-[1px] bg-slate-200"
+          :class="tone === 'afs' ? 'lg:block' : 'sm:block'"
+        ></div>
 
         <!-- Filtros activos (Chips) -->
         <slot name="filters">
@@ -97,6 +115,7 @@ function onClearAll() {
             :labels="labels"
             :options="options"
             :empty-text="emptyFilterText"
+            :tone="tone"
             @remove="onRemoveFilter"
             @clear="onClearAll"
           />
@@ -105,7 +124,7 @@ function onClearAll() {
         <slot />
       </div>
 
-      <!-- Lado Derecho: Acciones (Exportar, Engranaje, etc.) -->
+      <!-- Lado Derecho: Acciones (Exportar, Columnas, etc.) -->
       <div v-if="$slots.actions" class="flex items-center gap-2 shrink-0 self-end md:self-auto">
         <slot name="actions" />
       </div>
@@ -123,6 +142,7 @@ function onClearAll() {
             :labels="labels"
             :options="options"
             :empty-text="emptyFilterText"
+            :tone="tone"
             @remove="onRemoveFilter"
             @clear="onClearAll"
           />
@@ -131,7 +151,7 @@ function onClearAll() {
         <slot />
       </div>
 
-      <!-- Lado Derecho: Buscador y Acciones (respetando acciones en el extremo derecho) -->
+      <!-- Lado Derecho: Buscador y Acciones -->
       <div class="flex items-center gap-2.5 shrink-0 self-end md:self-auto">
         <!-- Buscador -->
         <slot name="search">
@@ -140,18 +160,22 @@ function onClearAll() {
             :model-value="search"
             :placeholder="searchPlaceholder"
             :fields="searchFields"
+            :width-class="searchWidthClass"
+            :tone="tone"
             @update:model-value="onSearchInput"
             @search="onSearchEmit"
           />
         </slot>
 
         <!-- Divisor sutil entre buscador y acciones -->
-        <div v-if="showSearch && $slots.actions" class="hidden sm:block h-5 w-[1px] bg-gray-200"></div>
+        <div
+          v-if="showSearch && $slots.actions"
+          class="hidden sm:block h-5 w-[1px] bg-gray-200"
+        ></div>
 
         <!-- Acciones -->
         <slot v-if="$slots.actions" name="actions" />
       </div>
     </template>
-
   </div>
 </template>

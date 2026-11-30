@@ -58,8 +58,8 @@ const navItems = computed(() => {
       {
         key: 'historial',
         label: 'Historial de ventas AFS',
-        href: route('cotizadores.credivehiculos.history.index'),
-        active: route().current('cotizadores.credivehiculos.history.*'),
+        href: route('cotizadores.history.index'),
+        active: route().current('cotizadores.history.*'),
         icon: 'history',
       },
       {

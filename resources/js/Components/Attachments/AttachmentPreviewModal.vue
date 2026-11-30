@@ -1,105 +1,105 @@
 <script setup>
-import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 
 const props = defineProps({
   modelValue: { type: Boolean, default: false },
   attachments: { type: Array, default: () => [] },
   initialIndex: { type: Number, default: 0 },
-})
+});
 
-const emit = defineEmits(['update:modelValue'])
-const activeIndex = ref(0)
-const dialogRef = ref(null)
-const closeButtonRef = ref(null)
-let previousFocus = null
+const emit = defineEmits(['update:modelValue']);
+const activeIndex = ref(0);
+const dialogRef = ref(null);
+const closeButtonRef = ref(null);
+let previousFocus = null;
 
-const active = computed(() => props.attachments[activeIndex.value] ?? null)
-const activeName = computed(() => (
-  active.value?.name || active.value?.original_name || 'Archivo adjunto'
-))
-const activeMime = computed(() => String(active.value?.mime || '').toLowerCase())
-const previewUrl = computed(() => active.value?.preview_url || active.value?.previewUrl || '')
-const downloadUrl = computed(() => (
-  active.value?.download_url || active.value?.downloadUrl || active.value?.url || ''
-))
-const isImage = computed(() => (
-  activeMime.value.startsWith('image/') || /\.(jpe?g|png|gif|webp)$/i.test(activeName.value)
-))
-const isPdf = computed(() => (
-  activeMime.value === 'application/pdf' || /\.pdf$/i.test(activeName.value)
-))
-const canPreview = computed(() => !!previewUrl.value && (isImage.value || isPdf.value))
-const hasMultiple = computed(() => props.attachments.length > 1)
+const active = computed(() => props.attachments[activeIndex.value] ?? null);
+const activeName = computed(
+  () => active.value?.name || active.value?.original_name || 'Archivo adjunto'
+);
+const activeMime = computed(() => String(active.value?.mime || '').toLowerCase());
+const previewUrl = computed(() => active.value?.preview_url || active.value?.previewUrl || '');
+const downloadUrl = computed(
+  () => active.value?.download_url || active.value?.downloadUrl || active.value?.url || ''
+);
+const isImage = computed(
+  () => activeMime.value.startsWith('image/') || /\.(jpe?g|png|gif|webp)$/i.test(activeName.value)
+);
+const isPdf = computed(
+  () => activeMime.value === 'application/pdf' || /\.pdf$/i.test(activeName.value)
+);
+const canPreview = computed(() => !!previewUrl.value && (isImage.value || isPdf.value));
+const hasMultiple = computed(() => props.attachments.length > 1);
 
 watch(
   () => props.modelValue,
   async (open) => {
     if (!open) {
-      previousFocus?.focus?.()
-      previousFocus = null
-      return
+      previousFocus?.focus?.();
+      previousFocus = null;
+      return;
     }
 
-    previousFocus = document.activeElement
+    previousFocus = document.activeElement;
     activeIndex.value = Math.min(
       Math.max(Number(props.initialIndex) || 0, 0),
       Math.max(props.attachments.length - 1, 0)
-    )
-    await nextTick()
-    closeButtonRef.value?.focus()
+    );
+    await nextTick();
+    closeButtonRef.value?.focus();
   }
-)
+);
 
 function close() {
-  emit('update:modelValue', false)
+  emit('update:modelValue', false);
 }
 
 function previous() {
-  if (!hasMultiple.value) return
+  if (!hasMultiple.value) return;
 
-  activeIndex.value = (activeIndex.value - 1 + props.attachments.length) % props.attachments.length
+  activeIndex.value = (activeIndex.value - 1 + props.attachments.length) % props.attachments.length;
 }
 
 function next() {
-  if (!hasMultiple.value) return
+  if (!hasMultiple.value) return;
 
-  activeIndex.value = (activeIndex.value + 1) % props.attachments.length
+  activeIndex.value = (activeIndex.value + 1) % props.attachments.length;
 }
 
 function formatFileSize(size) {
-  const bytes = Number(size)
+  const bytes = Number(size);
 
-  if (!Number.isFinite(bytes) || bytes <= 0) return ''
-  if (bytes < 1024 * 1024) return `${Math.round(bytes / 1024)} KB`
+  if (!Number.isFinite(bytes) || bytes <= 0) return '';
+  if (bytes < 1024 * 1024) return `${Math.round(bytes / 1024)} KB`;
 
-  return `${(bytes / 1024 / 1024).toFixed(1)} MB`
+  return `${(bytes / 1024 / 1024).toFixed(1)} MB`;
 }
 
 function handleKeydown(event) {
-  if (!props.modelValue) return
+  if (!props.modelValue) return;
 
-  if (event.key === 'Escape') close()
-  if (event.key === 'ArrowLeft') previous()
-  if (event.key === 'ArrowRight') next()
+  if (event.key === 'Escape') close();
+  if (event.key === 'ArrowLeft') previous();
+  if (event.key === 'ArrowRight') next();
   if (event.key === 'Tab' && dialogRef.value) {
     const focusables = dialogRef.value.querySelectorAll(
       'button:not([disabled]), a[href], [tabindex]:not([tabindex="-1"])'
-    )
-    if (!focusables.length) return
-    const first = focusables[0]
-    const last = focusables[focusables.length - 1]
+    );
+    if (!focusables.length) return;
+    const first = focusables[0];
+    const last = focusables[focusables.length - 1];
     if (event.shiftKey && document.activeElement === first) {
-      event.preventDefault()
-      last.focus()
+      event.preventDefault();
+      last.focus();
     } else if (!event.shiftKey && document.activeElement === last) {
-      event.preventDefault()
-      first.focus()
+      event.preventDefault();
+      first.focus();
     }
   }
 }
 
-onMounted(() => window.addEventListener('keydown', handleKeydown))
-onBeforeUnmount(() => window.removeEventListener('keydown', handleKeydown))
+onMounted(() => window.addEventListener('keydown', handleKeydown));
+onBeforeUnmount(() => window.removeEventListener('keydown', handleKeydown));
 </script>
 
 <template>
@@ -136,7 +136,7 @@ onBeforeUnmount(() => window.removeEventListener('keydown', handleKeydown))
           </button>
         </header>
 
-        <main class="min-h-0 flex-1 overflow-hidden bg-slate-100 p-2 sm:p-4">
+        <div class="min-h-0 flex-1 overflow-hidden bg-slate-100 p-2 sm:p-4">
           <img
             v-if="canPreview && isImage"
             :src="previewUrl"
@@ -149,16 +149,21 @@ onBeforeUnmount(() => window.removeEventListener('keydown', handleKeydown))
             class="h-full w-full border-0 bg-white"
             :title="`Vista previa de ${activeName}`"
           />
-          <div v-else class="flex h-full flex-col items-center justify-center gap-3 px-6 text-center text-slate-500">
+          <div
+            v-else
+            class="flex h-full flex-col items-center justify-center gap-3 px-6 text-center text-slate-500"
+          >
             <FontAwesomeIcon :icon="['fas', 'file']" class="text-4xl text-slate-400" />
             <div>
               <p class="text-sm font-semibold text-slate-700">Vista previa no disponible</p>
               <p class="mt-1 max-w-md break-words text-xs">{{ activeName }}</p>
             </div>
           </div>
-        </main>
+        </div>
 
-        <footer class="flex min-h-16 items-center justify-between gap-2 border-t bg-white px-3 py-2 sm:px-4">
+        <footer
+          class="flex min-h-16 items-center justify-between gap-2 border-t bg-white px-3 py-2 sm:px-4"
+        >
           <button
             v-if="hasMultiple"
             type="button"

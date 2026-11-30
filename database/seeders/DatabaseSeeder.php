@@ -13,7 +13,7 @@ class DatabaseSeeder extends Seeder
     public function run(): void
     {
         $this->call(AfsCotQuotationStatusesSeeder::class);
-        $this->call(AfsGenPaymentMethodSeeder::class);
+        $this->call(GenPaymentMethodSeeder::class);
         $this->call(OrganizationSeeder::class);
     }
 }

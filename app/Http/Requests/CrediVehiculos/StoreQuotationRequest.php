@@ -4,7 +4,6 @@ namespace App\Http\Requests\CrediVehiculos;
 
 use App\Models\General\GenCity;
 use App\Models\General\GenProvince;
-use App\Models\General\GenPaymentMethod;
 use App\Models\CrediVehiculos\Quotation;
 use App\Models\Product\Product;
 use App\Services\AgencyService;
@@ -66,11 +65,13 @@ class StoreQuotationRequest extends FormRequest
             $rules = array_merge($rules, [
                 'payment_account_type' => ['required', 'string', 'in:AHO'],
                 'payment_account_number' => ['required', 'string', 'max:40', 'regex:/^[0-9]+$/'],
+                'payment_financial_entity' => ['required', 'string', 'max:150'],
             ]);
         } else {
             $rules = array_merge($rules, [
                 'payment_account_type' => ['nullable', 'string', 'in:AHO'],
                 'payment_account_number' => ['nullable', 'string', 'max:40', 'regex:/^[0-9]+$/'],
+                'payment_financial_entity' => ['nullable', 'string', 'max:150'],
             ]);
         }
 
@@ -115,14 +116,7 @@ class StoreQuotationRequest extends FormRequest
 
     private function requiresAccountDetails(string $connection): bool
     {
-        if ($connection !== 'mysql' || ! $this->filled('payment_method_id')) {
-            return false;
-        }
-
-        return GenPaymentMethod::on('mysql')
-            ->whereKey((int) $this->input('payment_method_id'))
-            ->where('slug', 'pago-a-cuentas')
-            ->exists();
+        return $connection === 'mysql';
     }
 
     public function withValidator(Validator $validator): void
@@ -172,7 +166,8 @@ class StoreQuotationRequest extends FormRequest
             'agency_id'                    => 'agencia',
             'payment_method_id'            => 'forma de pago',
             'payment_account_type'         => 'tipo de cuenta',
-            'payment_account_number'       => 'número de cuenta',
+            'payment_account_number'       => 'número de cuenta o tarjeta',
+            'payment_financial_entity'     => 'entidad financiera',
             'owner.identification_type_id' => 'tipo de identificación del propietario',
             'owner.identification'         => 'identificación del propietario',
             'owner.first_name'             => 'primer nombre del propietario',

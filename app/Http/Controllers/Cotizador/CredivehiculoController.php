@@ -141,6 +141,7 @@ class CredivehiculoController extends Controller
                 $quotation->update([
                     'payment_account_type' => $data['payment_account_type'] ?? null,
                     'payment_account_number' => $data['payment_account_number'] ?? null,
+                    'payment_financial_entity' => $data['payment_financial_entity'] ?? null,
                 ]);
             }
 
@@ -223,6 +224,7 @@ class CredivehiculoController extends Controller
                 'payment_method_id' => $quotation->payment_method_id,
                 'payment_account_type' => $quotation->payment_account_type,
                 'payment_account_number' => $quotation->payment_account_number,
+                'payment_financial_entity' => $quotation->payment_financial_entity,
                 'plan_id'           => $quotation->plan_id,
                 'owner'             => $clientResolver->serialize($quotation->owner),
                 'payer'             => $clientResolver->serialize($quotation->payer),
@@ -391,6 +393,7 @@ class CredivehiculoController extends Controller
                 $quotation->update([
                     'payment_account_type' => $data['payment_account_type'] ?? null,
                     'payment_account_number' => $data['payment_account_number'] ?? null,
+                    'payment_financial_entity' => $data['payment_financial_entity'] ?? null,
                 ]);
             }
 
