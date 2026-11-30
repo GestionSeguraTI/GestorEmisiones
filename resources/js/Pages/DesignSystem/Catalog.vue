@@ -3,6 +3,8 @@ import { computed, ref } from 'vue';
 
 import { Head } from '@inertiajs/vue3';
 
+import DocumentTable from '@/Components/Attachments/DocumentTable.vue';
+import SummaryBlock from '@/Components/Cotizador/SummaryBlock.vue';
 import AlertBanner from '@/Components/Feedback/AlertBanner.vue';
 import MilestoneTracker from '@/Components/Feedback/MilestoneTracker.vue';
 import PageHeroStickyHeader from '@/Components/Navigation/PageHeroStickyHeader.vue';
@@ -146,6 +148,29 @@ const clearDemoFilters = () => {
   tableSearch.value = '';
   tableFilters.value = { product: '', status: [], client: '', created_at: null };
 };
+
+const demoSummaryRows = [
+  [
+    { label: 'Tipo identificación', value: 'CÉDULA' },
+    { label: 'Identificación', value: '0109000012' },
+  ],
+  [
+    { label: 'Titular', value: 'CARLOS ANDRÉS MENDOZA VERA' },
+    { label: 'Ingresos mensuales', value: '$1,250.00' },
+  ],
+  [{ label: 'Dirección', value: 'AV. HUAYNA CÁPAC Y PAUCARBAMBA · CUENCA' }],
+];
+
+const demoDocConfig = {
+  required: ['solicitud'],
+  optional: ['respaldo'],
+  types: {
+    solicitud: { label: 'Solicitud firmada', mimes: ['pdf'], max_kb: 2048 },
+    respaldo: { label: 'Respaldo adicional', mimes: ['pdf', 'png', 'jpg'], max_kb: 2048 },
+  },
+};
+
+const demoAttachedFiles = ref({});
 
 const demoTabs = [
   { key: 'initial', label: 'Datos iniciales', completed: true, disabled: false },
@@ -534,6 +559,33 @@ const handlePreviewBack = (event) => {
               :pagination="demoPagination"
               :current-per-page="tablePerPage"
               @update:per-page="tablePerPage = $event"
+            />
+          </div>
+        </SectionCard>
+
+        <SectionCard
+          title="7. Fichas de Resumen y Documentación (SummaryBlock + DocumentTable tone='afs')"
+          subtitle="Cabeceras bg-marine, columnas neutras slate-50/90 vs valores sky-50/45 y DocumentTable retrocompatible opt-in."
+        >
+          <template #icon>
+            <FontAwesomeIcon :icon="['fas', 'file-lines']" aria-hidden="true" />
+          </template>
+          <template #actions>
+            <StatusBadge tone="ok">Resumen · Modern Fintech</StatusBadge>
+          </template>
+
+          <div class="space-y-5">
+            <SummaryBlock
+              title="Datos del propietario"
+              badge="Titular asegurado"
+              :rows="demoSummaryRows"
+            />
+
+            <DocumentTable
+              tone="afs"
+              :configuration="demoDocConfig"
+              :current-files-by-slug="{}"
+              v-model="demoAttachedFiles"
             />
           </div>
         </SectionCard>

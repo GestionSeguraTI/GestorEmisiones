@@ -49,13 +49,6 @@ const navItems = computed(() => {
         icon: 'clipboard',
       },
       {
-        key: 'cotizar',
-        label: 'Cotizar',
-        href: route('cotizadores.product.index', { product: 'VC_9900179' }),
-        active: route().current('cotizadores.product.*'),
-        icon: 'calculator',
-      },
-      {
         key: 'historial',
         label: 'Historial de ventas AFS',
         href: route('cotizadores.history.index'),
