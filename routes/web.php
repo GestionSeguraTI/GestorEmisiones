@@ -5,6 +5,7 @@ use App\Http\Controllers\Cotizador\CotizadoresController;
 use App\Http\Controllers\Cotizador\CredivehiculoController;
 use App\Http\Controllers\Cotizador\CredivehiculoHistoryController;
 use App\Http\Controllers\General\AgencyOrganizationController;
+use App\Http\Controllers\Promotoria\AgencyVisitController;
 use App\Http\Controllers\PublicLandingController;
 use Illuminate\Support\Facades\Route;
 use Inertia\Inertia;
@@ -84,6 +85,29 @@ Route::middleware(['auth', 'permission:admin.admin'])
         Route::post('regional-agencies/executives/{executive}/agency', [AgencyOrganizationController::class, 'moveExecutive'])->name('regional-agencies.executives.move-agency');
         Route::get('regional-agencies/executives/{executive}/history', [AgencyOrganizationController::class, 'executiveHistory'])->name('regional-agencies.executives.history');
         Route::delete('regional-agencies/assignments/{assignment}', [AgencyOrganizationController::class, 'destroyAssignment'])->name('regional-agencies.assignments.destroy');
+    });
+
+Route::middleware('auth')
+    ->prefix('promotoria')
+    ->name('promotoria.')
+    ->group(function (): void {
+        Route::middleware('permission:promotoria.calendar.view')->group(function (): void {
+            Route::get('visitas-agencias', [AgencyVisitController::class, 'index'])->name('agency-visits.index');
+            Route::get('visitas-agencias/exportar', [AgencyVisitController::class, 'export'])->name('agency-visits.export');
+        });
+
+        Route::middleware('permission:promotoria.calendar.edit')->group(function (): void {
+            Route::post('visitas-agencias', [AgencyVisitController::class, 'store'])->name('agency-visits.store');
+            Route::patch('visitas-agencias/{agencyVisit}', [AgencyVisitController::class, 'update'])->name('agency-visits.update');
+            Route::patch('visitas-agencias/{agencyVisit}/justificar', [AgencyVisitController::class, 'justify'])->name('agency-visits.justify');
+            Route::delete('visitas-agencias/{agencyVisit}', [AgencyVisitController::class, 'destroy'])->name('agency-visits.destroy');
+        });
+
+        Route::middleware('permission:promotoria.carga')->group(function (): void {
+            Route::get('visitas-agencias/carga', [AgencyVisitController::class, 'importPage'])->name('agency-visits.import.index');
+            Route::get('visitas-agencias/plantilla', [AgencyVisitController::class, 'downloadTemplate'])->name('agency-visits.import.template');
+            Route::post('visitas-agencias/carga', [AgencyVisitController::class, 'processImport'])->name('agency-visits.import.store');
+        });
     });
 
 require __DIR__.'/auth.php';

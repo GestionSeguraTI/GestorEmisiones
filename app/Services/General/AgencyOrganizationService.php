@@ -8,6 +8,7 @@ use App\Models\General\Executive;
 use Carbon\CarbonImmutable;
 use Illuminate\Contracts\Pagination\LengthAwarePaginator;
 use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Pagination\LengthAwarePaginator as Paginator;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
@@ -25,11 +26,21 @@ class AgencyOrganizationService
     {
         $connection = $this->connection($connectionName);
         $date = $filters['as_of'] ?? today()->toDateString();
-        $search = trim((string) ($filters['q'] ?? ''));
-        $sort = in_array($filters['sort_by'] ?? null, ['name', 'bank_code', 'updated_at'], true) ? $filters['sort_by'] : 'name';
+        $search = trim((string) ($filters['search'] ?? $filters['q'] ?? ''));
+        $agencyNameFilter = trim((string) ($filters['agency_name'] ?? ''));
+        $bankCodeFilter = trim((string) ($filters['bank_code'] ?? ''));
+        $parentFilters = array_values(array_unique(array_filter(array_map('strval', $filters['parent_id'] ?? []))));
+        $hasExecutives = (string) ($filters['has_executives'] ?? '');
+        $perPage = max(10, (int) ($filters['per_page'] ?? 20));
+        $rawSort = (string) ($filters['sort_by'] ?? 'name');
+        $sort = match ($rawSort) {
+            'agency_name' => 'name',
+            'name', 'bank_code', 'executives_count', 'children_count', 'updated_at' => $rawSort,
+            default => 'name',
+        };
         $direction = ($filters['sort_direction'] ?? null) === 'desc' ? 'desc' : 'asc';
 
-        return Agency::on($connection)
+        $rows = Agency::on($connection)
             ->select(['id', 'parent_agency_id', 'name', 'bank_code', 'latitud', 'longitud', 'updated_at'])
             ->selectSub(AgencyExecutiveAssignment::on($connection)
                 ->selectRaw('COUNT(DISTINCT executive_id)')
@@ -38,11 +49,180 @@ class AgencyOrganizationService
             ->selectSub(Agency::on($connection)->selectRaw('COUNT(*)')
                 ->whereColumn('parent_agency_id', 'agencies.id')->whereNull('deleted_at'), 'children_count')
             ->whereNull('deleted_at')
-            ->when($search !== '', fn (Builder $query) => $query->where(fn (Builder $builder) => $builder
-                ->where('name', 'like', "%{$search}%")
-                ->orWhere('bank_code', 'like', "%{$search}%")))
-            ->orderBy($sort, $direction)->orderBy('id')
-            ->paginate((int) ($filters['per_page'] ?? 20))->withQueryString();
+            ->orderBy('name')->orderBy('id')
+            ->get();
+
+        $byId = [];
+        foreach ($rows as $agency) {
+            $byId[$agency->id] = [
+                'id' => $agency->id,
+                'parent_agency_id' => $agency->parent_agency_id,
+                'name' => $agency->name,
+                'bank_code' => $agency->bank_code,
+                'latitud' => $agency->latitud,
+                'longitud' => $agency->longitud,
+                'updated_at' => $agency->updated_at?->toISOString(),
+                'executives_count' => (int) ($agency->executives_count ?? 0),
+                'children_count' => (int) ($agency->children_count ?? 0),
+                'depth' => 0,
+                'full_path' => $agency->name,
+                'parent_name' => null,
+                'is_matched' => true,
+            ];
+        }
+
+        // Compute depth, parent_name and hierarchical full_path with cycle guard
+        foreach ($byId as $id => &$node) {
+            $parts = [$node['name']];
+            $visited = [$id => true];
+            $parentId = $node['parent_agency_id'];
+            $depth = 0;
+            $parentName = $parentId && isset($byId[$parentId]) ? $byId[$parentId]['name'] : null;
+
+            while ($parentId && isset($byId[$parentId]) && ! isset($visited[$parentId])) {
+                $visited[$parentId] = true;
+                array_unshift($parts, $byId[$parentId]['name']);
+                $parentId = $byId[$parentId]['parent_agency_id'];
+                $depth++;
+            }
+
+            $node['depth'] = $depth;
+            $node['parent_name'] = $parentName;
+            $node['full_path'] = implode(' / ', $parts);
+        }
+        unset($node);
+
+        $hasActiveFilters = $search !== ''
+            || $agencyNameFilter !== ''
+            || $bankCodeFilter !== ''
+            || $parentFilters !== []
+            || in_array($hasExecutives, ['with', 'without'], true);
+
+        $includedIds = [];
+        if (! $hasActiveFilters) {
+            foreach (array_keys($byId) as $id) {
+                $includedIds[$id] = true;
+            }
+        } else {
+            $matchedIds = [];
+            foreach ($byId as $id => $node) {
+                $matches = true;
+
+                if ($search !== '') {
+                    $needle = mb_strtolower($search, 'UTF-8');
+                    $haystack = mb_strtolower("{$node['name']} {$node['bank_code']} {$node['full_path']}", 'UTF-8');
+                    $matches = str_contains($haystack, $needle);
+                }
+
+                if ($matches && $agencyNameFilter !== '') {
+                    $matches = str_contains(
+                        mb_strtolower((string) $node['name'], 'UTF-8'),
+                        mb_strtolower($agencyNameFilter, 'UTF-8')
+                    );
+                }
+
+                if ($matches && $bankCodeFilter !== '') {
+                    $matches = str_contains(
+                        mb_strtolower((string) ($node['bank_code'] ?? ''), 'UTF-8'),
+                        mb_strtolower($bankCodeFilter, 'UTF-8')
+                    );
+                }
+
+                if ($matches && $parentFilters !== []) {
+                    $matchesRoot = in_array('root', $parentFilters, true) && $node['parent_agency_id'] === null;
+                    $matchesParentId = $node['parent_agency_id'] !== null && in_array((string) $node['parent_agency_id'], $parentFilters, true);
+                    $matches = $matchesRoot || $matchesParentId;
+                }
+
+                if ($matches && $hasExecutives === 'with') {
+                    $matches = $node['executives_count'] > 0;
+                } elseif ($matches && $hasExecutives === 'without') {
+                    $matches = $node['executives_count'] === 0;
+                }
+
+                if ($matches) {
+                    $matchedIds[$id] = true;
+                    $includedIds[$id] = true;
+                    // Retain full ancestor chain so child matches preserve hierarchy context
+                    $visited = [$id => true];
+                    $ancestorId = $node['parent_agency_id'];
+                    while ($ancestorId && isset($byId[$ancestorId]) && ! isset($visited[$ancestorId])) {
+                        $visited[$ancestorId] = true;
+                        $includedIds[$ancestorId] = true;
+                        $ancestorId = $byId[$ancestorId]['parent_agency_id'];
+                    }
+                }
+            }
+
+            foreach ($byId as $id => &$node) {
+                $node['is_matched'] = isset($matchedIds[$id]);
+            }
+            unset($node);
+        }
+
+        // Group included nodes by effective parent (orphan safety: promote to root if parent missing)
+        $childrenByParent = [];
+        foreach ($byId as $id => $node) {
+            if (! isset($includedIds[$id])) {
+                continue;
+            }
+            $parentKey = ($node['parent_agency_id'] && isset($includedIds[$node['parent_agency_id']]))
+                ? (int) $node['parent_agency_id']
+                : 0;
+            $childrenByParent[$parentKey][] = $node;
+        }
+
+        foreach ($childrenByParent as $parentKey => $siblings) {
+            usort($siblings, fn (array $a, array $b): int => $this->compareAgencyNodes($a, $b, $sort, $direction));
+            $childrenByParent[$parentKey] = $siblings;
+        }
+
+        $rootNodes = $childrenByParent[0] ?? [];
+        $rootCount = count($rootNodes);
+
+        $flattenBranch = function (array $root) use (&$flattenBranch, $childrenByParent): array {
+            $list = [$root];
+            foreach ($childrenByParent[$root['id']] ?? [] as $child) {
+                array_push($list, ...$flattenBranch($child));
+            }
+            return $list;
+        };
+
+        $currentPage = Paginator::resolveCurrentPage('page');
+
+        if ($rootCount <= $perPage) {
+            $allFlattened = [];
+            foreach ($rootNodes as $root) {
+                array_push($allFlattened, ...$flattenBranch($root));
+            }
+            $totalRows = count($allFlattened);
+
+            return (new Paginator(
+                collect($allFlattened),
+                $totalRows,
+                max($perPage, $totalRows, 1),
+                1,
+                ['path' => Paginator::resolveCurrentPath(), 'pageName' => 'page']
+            ))->withQueryString();
+        }
+
+        // Root-branch pagination so parent and children are never cut across pages
+        $lastPage = max(1, (int) ceil($rootCount / $perPage));
+        $safePage = min(max(1, $currentPage), $lastPage);
+        $rootSlice = array_slice($rootNodes, ($safePage - 1) * $perPage, $perPage);
+
+        $pageFlattened = [];
+        foreach ($rootSlice as $root) {
+            array_push($pageFlattened, ...$flattenBranch($root));
+        }
+
+        return (new Paginator(
+            collect($pageFlattened),
+            $rootCount,
+            $perPage,
+            $safePage,
+            ['path' => Paginator::resolveCurrentPath(), 'pageName' => 'page']
+        ))->withQueryString();
     }
 
     public function agencyOptions(?string $connectionName = null): Collection
@@ -55,7 +235,9 @@ class AgencyOrganizationService
     public function tree(string $date, ?string $connectionName = null): Collection
     {
         $connection = $this->connection($connectionName);
-        $agencies = $this->agencyOptions($connection);
+        $agencies = Agency::on($connection)
+            ->whereNull('deleted_at')->orderBy('name')->orderBy('id')
+            ->get(['id', 'parent_agency_id', 'name', 'bank_code', 'latitud', 'longitud', 'updated_at']);
         $counts = AgencyExecutiveAssignment::on($connection)
             ->activeAt($date)->whereIn('agency_id', $agencies->pluck('id'))
             ->select('agency_id')->selectRaw('COUNT(DISTINCT executive_id) AS executives_count')
@@ -66,6 +248,9 @@ class AgencyOrganizationService
             'parent_agency_id' => $agency->parent_agency_id,
             'name' => $agency->name,
             'bank_code' => $agency->bank_code,
+            'latitud' => $agency->latitud,
+            'longitud' => $agency->longitud,
+            'updated_at' => $agency->updated_at?->toISOString(),
             'executives_count' => (int) $counts->get($agency->id, 0),
             'children' => collect(),
         ]);
@@ -87,43 +272,198 @@ class AgencyOrganizationService
     {
         $connection = $this->connection($connectionName);
         $date = $filters['as_of'] ?? today()->toDateString();
-        $search = trim((string) ($filters['q'] ?? ''));
-        $page = Executive::on($connection)->select(['id', 'name', 'cedula', 'email'])
-            ->when($search !== '', fn (Builder $query) => $query->where(fn (Builder $builder) => $builder
-                ->where('name', 'like', "%{$search}%")
-                ->orWhere('cedula', 'like', "%{$search}%")))
-            ->orderBy('name')->orderBy('id')
-            ->paginate((int) ($filters['per_page'] ?? 20))->withQueryString();
+        $search = trim((string) ($filters['search'] ?? $filters['q'] ?? ''));
+        $execName = trim((string) ($filters['exec_name'] ?? ''));
+        $cedula = trim((string) ($filters['cedula'] ?? ''));
+        $email = trim((string) ($filters['email'] ?? ''));
+        $agencyFilters = array_values(array_unique(array_filter(array_map('strval', $filters['agency_id'] ?? []))));
+        $assignmentStatus = (string) ($filters['assignment_status'] ?? '');
 
-        $assignments = AgencyExecutiveAssignment::on($connection)->whereIn('executive_id', $page->getCollection()->pluck('id'))
-            ->activeAt($date)->get(['executive_id', 'agency_id']);
-        $agencies = Agency::on($connection)->whereIn('id', $assignments->pluck('agency_id')->unique())
-            ->get(['id', 'name', 'bank_code'])->keyBy('id');
-        $assignmentByExecutive = $assignments->keyBy('executive_id');
-        $page->getCollection()->transform(function (Executive $executive) use ($assignmentByExecutive, $agencies): Executive {
-            $assignment = $assignmentByExecutive->get($executive->id);
-            $agency = $assignment ? $agencies->get($assignment->agency_id) : null;
-            $executive->setAttribute('agency_id', $assignment?->agency_id);
+        $rawSort = (string) ($filters['sort_by'] ?? 'name');
+        $sort = match ($rawSort) {
+            'exec_name' => 'name',
+            'agency_name_exec' => 'agency_name',
+            'name', 'cedula', 'email', 'agency_name', 'updated_at' => $rawSort,
+            default => 'name',
+        };
+        $direction = ($filters['sort_direction'] ?? null) === 'desc' ? 'desc' : 'asc';
+
+        $activeAgencyIdSub = AgencyExecutiveAssignment::on($connection)
+            ->select('agency_id')
+            ->whereColumn('executive_id', 'executives.id')
+            ->activeAt($date)
+            ->orderByDesc('valid_from')
+            ->orderByDesc('id')
+            ->limit(1);
+
+        $activeAgencyNameSub = AgencyExecutiveAssignment::on($connection)
+            ->join('agencies', 'agencies.id', '=', 'agency_executive_assignments.agency_id')
+            ->select('agencies.name')
+            ->whereColumn('agency_executive_assignments.executive_id', 'executives.id')
+            ->activeAt($date)
+            ->orderByDesc('agency_executive_assignments.valid_from')
+            ->orderByDesc('agency_executive_assignments.id')
+            ->limit(1);
+
+        $query = Executive::on($connection)
+            ->select(['id', 'name', 'cedula', 'email', 'updated_at'])
+            ->selectSub($activeAgencyIdSub, 'current_agency_id')
+            ->selectSub($activeAgencyNameSub, 'current_agency_name')
+            ->when($search !== '', fn (Builder $q) => $q->where(fn (Builder $b) => $b
+                ->where('name', 'like', "%{$search}%")
+                ->orWhere('cedula', 'like', "%{$search}%")
+                ->orWhere('email', 'like', "%{$search}%")))
+            ->when($execName !== '', fn (Builder $q) => $q->where('name', 'like', "%{$execName}%"))
+            ->when($cedula !== '', fn (Builder $q) => $q->where('cedula', 'like', "%{$cedula}%"))
+            ->when($email !== '', fn (Builder $q) => $q->where('email', 'like', "%{$email}%"))
+            ->when($assignmentStatus === 'active', fn (Builder $q) => $q->whereHas(
+                'agencyAssignments',
+                fn (Builder $a) => $a->activeAt($date)
+            ))
+            ->when($assignmentStatus === 'unassigned', fn (Builder $q) => $q->whereDoesntHave(
+                'agencyAssignments',
+                fn (Builder $a) => $a->activeAt($date)
+            ))
+            ->when($agencyFilters !== [], function (Builder $q) use ($agencyFilters, $date): void {
+                $includeUnassigned = in_array('unassigned', $agencyFilters, true);
+                $numericIds = array_values(array_filter(array_map(
+                    static fn (string $val): ?int => ctype_digit($val) ? (int) $val : null,
+                    $agencyFilters
+                )));
+
+                $q->where(function (Builder $sub) use ($includeUnassigned, $numericIds, $date): void {
+                    if ($includeUnassigned) {
+                        $sub->whereDoesntHave('agencyAssignments', fn (Builder $a) => $a->activeAt($date));
+                    }
+                    if ($numericIds !== []) {
+                        $method = $includeUnassigned ? 'orWhereHas' : 'whereHas';
+                        $sub->{$method}('agencyAssignments', fn (Builder $a) => $a->activeAt($date)->whereIn('agency_id', $numericIds));
+                    }
+                });
+            });
+
+        if ($sort === 'agency_name') {
+            $query->orderByRaw("CASE WHEN ({$activeAgencyNameSub->toSql()}) IS NULL THEN 1 ELSE 0 END asc")
+                ->addBinding($activeAgencyNameSub->getBindings(), 'order')
+                ->orderBy('current_agency_name', $direction)
+                ->orderBy('name', 'asc')
+                ->orderBy('id', 'asc');
+        } else {
+            $query->orderBy($sort, $direction)->orderBy('id', 'asc');
+        }
+
+        $page = $query->paginate((int) ($filters['per_page'] ?? 20), ['*'], 'executives_page')->withQueryString();
+
+        $allAgencies = $this->agencyOptions($connection)->keyBy('id');
+        $page->getCollection()->transform(function (Executive $executive) use ($allAgencies): Executive {
+            $agencyId = $executive->getAttribute('current_agency_id');
+            $agency = $agencyId ? $allAgencies->get((int) $agencyId) : null;
+            $executive->setAttribute('agency_id', $agency?->id);
             $executive->setAttribute('agency_name', $agency?->name);
             $executive->setAttribute('bank_code', $agency?->bank_code);
+            $executive->setAttribute('agency_path', $agency ? $this->buildAgencyPath($agency->id, $allAgencies) : null);
+            $executive->setAttribute('assignment_status', $agency ? 'active' : 'unassigned');
+
             return $executive;
         });
+
         return $page;
     }
 
     public function assignedExecutives(int|string|null $agencyId, string $date, array $filters = [], ?string $connectionName = null): LengthAwarePaginator
     {
         $connection = $this->connection($connectionName);
-        $ids = $agencyId
+        $search = trim((string) ($filters['search'] ?? $filters['q'] ?? ''));
+
+        $activeIds = $agencyId
             ? AgencyExecutiveAssignment::on($connection)->activeAt($date)->where('agency_id', $agencyId)->pluck('executive_id')
-            : collect();
-        $search = trim((string) ($filters['q'] ?? ''));
-        return Executive::on($connection)->select(['id', 'name', 'cedula', 'email'])
-            ->whereIn('id', $ids)
+            : null;
+
+        $activeAgencyIdSub = AgencyExecutiveAssignment::on($connection)
+            ->select('agency_id')
+            ->whereColumn('executive_id', 'executives.id')
+            ->activeAt($date)
+            ->orderByDesc('valid_from')
+            ->orderByDesc('id')
+            ->limit(1);
+
+        $page = Executive::on($connection)
+            ->select(['id', 'name', 'cedula', 'email'])
+            ->selectSub($activeAgencyIdSub, 'current_agency_id')
+            ->when($activeIds !== null, fn (Builder $query) => $query->whereIn('id', $activeIds))
             ->when($search !== '', fn (Builder $query) => $query->where(fn (Builder $builder) => $builder
-                ->where('name', 'like', "%{$search}%")->orWhere('cedula', 'like', "%{$search}%")))
+                ->where('name', 'like', "%{$search}%")
+                ->orWhere('cedula', 'like', "%{$search}%")
+                ->orWhere('email', 'like', "%{$search}%")))
             ->orderBy('name')->orderBy('id')
-            ->paginate((int) ($filters['per_page'] ?? 20), ['*'], 'executives_page')->withQueryString();
+            ->paginate((int) ($filters['per_page'] ?? 20), ['*'], 'hierarchy_page')->withQueryString();
+
+        $allAgencies = $this->agencyOptions($connection)->keyBy('id');
+        $page->getCollection()->transform(function (Executive $executive) use ($allAgencies): Executive {
+            $currentAgencyId = $executive->getAttribute('current_agency_id');
+            $agency = $currentAgencyId ? $allAgencies->get((int) $currentAgencyId) : null;
+            $executive->setAttribute('agency_id', $agency?->id);
+            $executive->setAttribute('agency_name', $agency?->name);
+            $executive->setAttribute('agency_path', $agency ? $this->buildAgencyPath($agency->id, $allAgencies) : null);
+
+            return $executive;
+        });
+
+        return $page;
+    }
+
+    private function compareAgencyNodes(array $a, array $b, string $sort, string $direction): int
+    {
+        $factor = $direction === 'desc' ? -1 : 1;
+
+        $primary = match ($sort) {
+            'bank_code' => $this->compareText((string) ($a['bank_code'] ?? ''), (string) ($b['bank_code'] ?? '')),
+            'executives_count' => $a['executives_count'] <=> $b['executives_count'],
+            'children_count' => $a['children_count'] <=> $b['children_count'],
+            'updated_at' => strcmp((string) ($a['updated_at'] ?? ''), (string) ($b['updated_at'] ?? '')),
+            default => $this->compareText((string) $a['name'], (string) $b['name']),
+        };
+
+        if ($primary !== 0) {
+            return $primary * $factor;
+        }
+
+        $byName = $this->compareText((string) $a['name'], (string) $b['name']);
+
+        return $byName !== 0 ? $byName : ($a['id'] <=> $b['id']);
+    }
+
+    private function compareText(string $a, string $b): int
+    {
+        if (class_exists(\Collator::class)) {
+            static $collator = null;
+            if ($collator === null) {
+                $collator = new \Collator('es');
+                $collator->setStrength(\Collator::PRIMARY);
+                $collator->setAttribute(\Collator::NUMERIC_COLLATION, \Collator::ON);
+            }
+            $res = $collator->compare($a, $b);
+            if ($res !== false) {
+                return $res;
+            }
+        }
+
+        return strnatcasecmp($a, $b);
+    }
+
+    private function buildAgencyPath(int $agencyId, Collection $byId): string
+    {
+        $parts = [];
+        $visited = [];
+        $current = $byId->get($agencyId);
+
+        while ($current && ! isset($visited[$current->id])) {
+            $visited[$current->id] = true;
+            array_unshift($parts, $current->name);
+            $current = $current->parent_agency_id ? $byId->get($current->parent_agency_id) : null;
+        }
+
+        return implode(' / ', $parts);
     }
 
     public function executiveHistory(int $executiveId, ?string $date = null, ?string $connectionName = null): array

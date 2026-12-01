@@ -65,6 +65,39 @@ const navItems = computed(() => {
     );
   }
 
+  const isSuperAdmin = roles.value.includes('SuperAdmin');
+  const canCalendar = isSuperAdmin || permissions.value.includes('promotoria.calendar.view');
+  const canUpload = isSuperAdmin || permissions.value.includes('promotoria.carga');
+
+  if (canCalendar || canUpload) {
+    let addedPromotoriaDivider = false;
+
+    if (canCalendar) {
+      items.push({
+        key: 'visitas-agencias',
+        label: 'Visitas a agencias',
+        href: route('promotoria.agency-visits.index'),
+        active:
+          route().current('promotoria.agency-visits.index') ||
+          route().current('promotoria.agency-visits.export'),
+        icon: 'calendar',
+        dividerBefore: true,
+      });
+      addedPromotoriaDivider = true;
+    }
+
+    if (canUpload) {
+      items.push({
+        key: 'carga-visitas',
+        label: 'Carga masiva visitas',
+        href: route('promotoria.agency-visits.import.index'),
+        active: route().current('promotoria.agency-visits.import.*'),
+        icon: 'upload',
+        dividerBefore: !addedPromotoriaDivider,
+      });
+    }
+  }
+
   if (permissions.value.includes('admin.admin')) {
     items.push({
       key: 'agencias',
