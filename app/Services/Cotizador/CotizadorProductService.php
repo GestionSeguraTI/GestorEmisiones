@@ -12,10 +12,25 @@ class CotizadorProductService
 
     public function available(): Collection
     {
+        return $this->mapAvailableProducts($this->availableQuery());
+    }
+
+    public function availableForIds(array|Collection $productIds): Collection
+    {
+        $productIds = collect($productIds)->map(fn ($id) => (int) $id)->filter()->unique()->values();
+        if ($productIds->isEmpty()) {
+            return collect();
+        }
+
+        return $this->mapAvailableProducts($this->availableQuery()->whereIn('id', $productIds));
+    }
+
+    private function mapAvailableProducts(Builder $query): Collection
+    {
         $configuration = $this->loadConfiguration();
         $configurations = (array) ($configuration['products'] ?? []);
 
-        return $this->availableQuery()
+        return $query
             ->orderBy('name')
             ->get(['id', 'identifier', 'name'])
             ->map(function (Product $product) use ($configurations): array {
@@ -41,6 +56,18 @@ class CotizadorProductService
         $configuration = $this->loadConfiguration()['products'][$product->identifier] ?? null;
 
         return is_array($configuration) && ! empty($configuration['tabs']) ? $configuration : null;
+    }
+
+    public function goalOptions(): Collection
+    {
+        return $this->availableQuery()
+            ->orderBy('name')
+            ->get(['id', 'identifier', 'name'])
+            ->map(fn (Product $product): array => [
+                'id'         => (int) $product->id,
+                'identifier' => $product->identifier,
+                'name'       => $product->name,
+            ]);
     }
 
     public function isAvailable(Product $product): bool

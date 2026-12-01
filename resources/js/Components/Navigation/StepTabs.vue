@@ -18,6 +18,10 @@ const props = defineProps({
     type: String,
     default: 'Pasos',
   },
+  showStepIndex: {
+    type: Boolean,
+    default: true,
+  },
 });
 
 const emit = defineEmits(['update:modelValue', 'tab-blocked']);
@@ -86,7 +90,7 @@ const handleTabKeydown = (event, index) => {
         :aria-selected="modelValue === tab.key"
         :aria-controls="panelId"
         :tabindex="modelValue === tab.key ? 0 : -1"
-        class="flex items-center justify-center gap-2 rounded-xl px-3 py-2.5 text-xs font-semibold transition motion-reduce:transition-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-700 sm:justify-start sm:px-4 sm:text-sm"
+        class="min-w-0 flex items-center justify-center gap-2 rounded-xl px-3 py-2.5 text-xs font-semibold transition motion-reduce:transition-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-700 sm:justify-start sm:px-4 sm:text-sm"
         :class="[
           modelValue === tab.key
             ? 'bg-marine text-white shadow-sm'
@@ -104,6 +108,7 @@ const handleTabKeydown = (event, index) => {
         @keydown="handleTabKeydown($event, tabIndex)"
       >
         <span
+          v-if="showStepIndex"
           class="inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-lg text-xs font-bold transition motion-reduce:transition-none"
           :class="
             modelValue === tab.key
@@ -121,6 +126,13 @@ const handleTabKeydown = (event, index) => {
           <template v-else>{{ tabIndex + 1 }}</template>
         </span>
         <span class="truncate">{{ tab.label }}</span>
+        <span
+          v-if="tab.badge !== undefined && tab.badge !== null"
+          class="tabular-nums ml-auto inline-flex shrink-0 items-center rounded-full px-2.5 py-0.5 text-xs font-bold"
+          :class="modelValue === tab.key ? 'bg-white/20 text-white' : 'bg-slate-100 text-slate-700'"
+        >
+          {{ tab.badge }}
+        </span>
       </button>
     </div>
   </div>

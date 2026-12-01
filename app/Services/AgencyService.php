@@ -3,8 +3,8 @@
 namespace App\Services;
 
 use App\Models\General\Agency;
-use App\Models\General\Executive;
 use App\Models\General\AgencyExecutiveAssignment;
+use App\Models\General\Executive;
 use Illuminate\Contracts\Pagination\LengthAwarePaginator;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Collection;
@@ -43,6 +43,14 @@ class AgencyService
             auth()->user()?->identificacion,
             $asOf ?? today()->toDateString(),
         )->contains($agencyId);
+    }
+
+    public function assignedAgencyIdsForCurrentUser(?string $asOf = null): Collection
+    {
+        return $this->assignedAgencyIds(
+            auth()->user()?->identificacion,
+            $asOf ?? today()->toDateString(),
+        );
     }
 
     private function assignedAgencyIds(?string $identification, string $asOf): Collection

@@ -5,11 +5,14 @@ import { Head, Link, usePage } from '@inertiajs/vue3';
 
 import AfsAuthenticatedLayout from '@/Layouts/AfsAuthenticatedLayout.vue';
 
-const permissions = computed(() => usePage().props.auth?.permissions ?? []);
+const page = usePage();
+const permissions = computed(() => page.props.auth?.permissions ?? []);
+const roles = computed(() => page.props.auth?.roles ?? []);
+const isSuperAdmin = computed(() => roles.value.includes('SuperAdmin'));
 const options = computed(() => {
   const items = [];
 
-  if (permissions.value.includes('cotizador.view')) {
+  if (isSuperAdmin.value || permissions.value.includes('cotizador.view')) {
     items.push(
       {
         title: 'Cotizadores',
@@ -30,6 +33,24 @@ const options = computed(() => {
         group: 'Operación',
       }
     );
+  }
+
+  if (isSuperAdmin.value || permissions.value.includes('promotoria.calendar.view')) {
+    items.push({
+      title: 'Visitas a agencias',
+      description: 'Programar, revisar y justificar agenda mensual por jerarquía regional y ejecutivos.',
+      route: route('promotoria.agency-visits.index'),
+      group: 'Promotoría',
+    });
+  }
+
+  if (isSuperAdmin.value || permissions.value.includes('promotoria.carga')) {
+    items.push({
+      title: 'Carga masiva de visitas',
+      description: 'Descargar plantilla con agencias y ejecutivos e importar programación Excel con upsert.',
+      route: route('promotoria.agency-visits.import.index'),
+      group: 'Promotoría',
+    });
   }
 
   if (permissions.value.includes('admin.admin')) {
