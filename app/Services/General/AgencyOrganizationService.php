@@ -4,6 +4,7 @@ namespace App\Services\General;
 
 use App\Models\General\Agency;
 use App\Models\General\AgencyExecutiveAssignment;
+use App\Models\General\AgencyProductGoalVersion;
 use App\Models\General\Executive;
 use Carbon\CarbonImmutable;
 use Illuminate\Contracts\Pagination\LengthAwarePaginator;
@@ -55,19 +56,19 @@ class AgencyOrganizationService
         $byId = [];
         foreach ($rows as $agency) {
             $byId[$agency->id] = [
-                'id' => $agency->id,
+                'id'               => $agency->id,
                 'parent_agency_id' => $agency->parent_agency_id,
-                'name' => $agency->name,
-                'bank_code' => $agency->bank_code,
-                'latitud' => $agency->latitud,
-                'longitud' => $agency->longitud,
-                'updated_at' => $agency->updated_at?->toISOString(),
+                'name'             => $agency->name,
+                'bank_code'        => $agency->bank_code,
+                'latitud'          => $agency->latitud,
+                'longitud'         => $agency->longitud,
+                'updated_at'       => $agency->updated_at?->toISOString(),
                 'executives_count' => (int) ($agency->executives_count ?? 0),
-                'children_count' => (int) ($agency->children_count ?? 0),
-                'depth' => 0,
-                'full_path' => $agency->name,
-                'parent_name' => null,
-                'is_matched' => true,
+                'children_count'   => (int) ($agency->children_count ?? 0),
+                'depth'            => 0,
+                'full_path'        => $agency->name,
+                'parent_name'      => null,
+                'is_matched'       => true,
             ];
         }
 
@@ -185,6 +186,7 @@ class AgencyOrganizationService
             foreach ($childrenByParent[$root['id']] ?? [] as $child) {
                 array_push($list, ...$flattenBranch($child));
             }
+
             return $list;
         };
 
@@ -244,15 +246,15 @@ class AgencyOrganizationService
             ->groupBy('agency_id')->pluck('executives_count', 'agency_id');
 
         $nodes = $agencies->keyBy('id')->map(fn (Agency $agency): array => [
-            'id' => $agency->id,
+            'id'               => $agency->id,
             'parent_agency_id' => $agency->parent_agency_id,
-            'name' => $agency->name,
-            'bank_code' => $agency->bank_code,
-            'latitud' => $agency->latitud,
-            'longitud' => $agency->longitud,
-            'updated_at' => $agency->updated_at?->toISOString(),
+            'name'             => $agency->name,
+            'bank_code'        => $agency->bank_code,
+            'latitud'          => $agency->latitud,
+            'longitud'         => $agency->longitud,
+            'updated_at'       => $agency->updated_at?->toISOString(),
             'executives_count' => (int) $counts->get($agency->id, 0),
-            'children' => collect(),
+            'children'         => collect(),
         ]);
         $tree = collect();
         foreach ($agencies as $agency) {
@@ -281,7 +283,7 @@ class AgencyOrganizationService
 
         $rawSort = (string) ($filters['sort_by'] ?? 'name');
         $sort = match ($rawSort) {
-            'exec_name' => 'name',
+            'exec_name'        => 'name',
             'agency_name_exec' => 'agency_name',
             'name', 'cedula', 'email', 'agency_name', 'updated_at' => $rawSort,
             default => 'name',
@@ -376,7 +378,11 @@ class AgencyOrganizationService
         $search = trim((string) ($filters['search'] ?? $filters['q'] ?? ''));
 
         $activeIds = $agencyId
-            ? AgencyExecutiveAssignment::on($connection)->activeAt($date)->where('agency_id', $agencyId)->pluck('executive_id')
+            ? AgencyExecutiveAssignment::on($connection)
+                ->activeAt($date)
+                ->whereIn('agency_id', $this->agencyBranchIds((int) $agencyId, $connection))
+                ->distinct()
+                ->pluck('executive_id')
             : null;
 
         $activeAgencyIdSub = AgencyExecutiveAssignment::on($connection)
@@ -412,16 +418,40 @@ class AgencyOrganizationService
         return $page;
     }
 
+    private function agencyBranchIds(int $agencyId, string $connection): Collection
+    {
+        $rootExists = Agency::on($connection)->whereNull('deleted_at')->whereKey($agencyId)->exists();
+        if (! $rootExists) {
+            return collect();
+        }
+
+        $branchIds = collect([$agencyId]);
+        $frontier = collect([$agencyId]);
+
+        do {
+            $children = Agency::on($connection)
+                ->whereNull('deleted_at')
+                ->whereIn('parent_agency_id', $frontier)
+                ->pluck('id')
+                ->map(fn ($id) => (int) $id);
+            $newIds = $children->diff($branchIds)->values();
+            $branchIds = $branchIds->merge($newIds)->unique()->values();
+            $frontier = $newIds;
+        } while ($frontier->isNotEmpty());
+
+        return $branchIds;
+    }
+
     private function compareAgencyNodes(array $a, array $b, string $sort, string $direction): int
     {
         $factor = $direction === 'desc' ? -1 : 1;
 
         $primary = match ($sort) {
-            'bank_code' => $this->compareText((string) ($a['bank_code'] ?? ''), (string) ($b['bank_code'] ?? '')),
+            'bank_code'        => $this->compareText((string) ($a['bank_code'] ?? ''), (string) ($b['bank_code'] ?? '')),
             'executives_count' => $a['executives_count'] <=> $b['executives_count'],
-            'children_count' => $a['children_count'] <=> $b['children_count'],
-            'updated_at' => strcmp((string) ($a['updated_at'] ?? ''), (string) ($b['updated_at'] ?? '')),
-            default => $this->compareText((string) $a['name'], (string) $b['name']),
+            'children_count'   => $a['children_count'] <=> $b['children_count'],
+            'updated_at'       => strcmp((string) ($a['updated_at'] ?? ''), (string) ($b['updated_at'] ?? '')),
+            default            => $this->compareText((string) $a['name'], (string) $b['name']),
         };
 
         if ($primary !== 0) {
@@ -473,16 +503,17 @@ class AgencyOrganizationService
         $history = AgencyExecutiveAssignment::on($connection)->where('executive_id', $executiveId)
             ->with('agency:id,name,bank_code')->orderByDesc('valid_from')->orderByDesc('id')->get()
             ->map(fn (AgencyExecutiveAssignment $assignment): array => [
-                'id' => $assignment->id,
-                'agency_id' => $assignment->agency_id,
+                'id'          => $assignment->id,
+                'agency_id'   => $assignment->agency_id,
                 'agency_name' => $assignment->agency?->name ?? 'Agencia no disponible',
-                'bank_code' => $assignment->agency?->bank_code,
-                'valid_from' => $assignment->valid_from?->toDateString(),
-                'valid_to' => $assignment->valid_to?->toDateString(),
-                'is_active' => ($assignment->valid_from === null || $assignment->valid_from->toDateString() <= ($date ?? today()->toDateString()))
+                'bank_code'   => $assignment->agency?->bank_code,
+                'valid_from'  => $assignment->valid_from?->toDateString(),
+                'valid_to'    => $assignment->valid_to?->toDateString(),
+                'is_active'   => ($assignment->valid_from === null || $assignment->valid_from->toDateString() <= ($date ?? today()->toDateString()))
                     && ($assignment->valid_to === null || $assignment->valid_to->toDateString() >= ($date ?? today()->toDateString())),
                 'created_at' => $assignment->created_at?->format('Y-m-d H:i'),
             ]);
+
         return ['executive' => $executive->only(['id', 'name', 'cedula', 'email']), 'assignments' => $history->values()->all()];
     }
 
@@ -490,6 +521,7 @@ class AgencyOrganizationService
     {
         $connection = $this->connection($connectionName);
         $this->validateParent(null, $data['parent_agency_id'] ?? null, $connection);
+
         return Agency::on($connection)->create($data);
     }
 
@@ -499,14 +531,24 @@ class AgencyOrganizationService
         $agency = Agency::on($connection)->whereNull('deleted_at')->findOrFail($agencyId);
         $this->validateParent($agencyId, $data['parent_agency_id'] ?? null, $connection);
         $agency->fill($data)->save();
+
         return $agency->refresh();
     }
 
     private function validateParent(int|string|null $agencyId, int|string|null $parentId, string $connection): void
     {
-        if (! $parentId) return;
+        if (! $parentId) {
+            return;
+        }
         $parent = Agency::on($connection)->whereNull('deleted_at')->findOrFail($parentId);
-        if ($agencyId === null) return;
+        if (AgencyProductGoalVersion::on($connection)->where('agency_id', $parent->id)->exists()) {
+            throw ValidationException::withMessages([
+                'parent_agency_id' => 'Una agencia con metas mensuales no puede convertirse en agencia padre.',
+            ]);
+        }
+        if ($agencyId === null) {
+            return;
+        }
         if ((int) $parentId === (int) $agencyId) {
             throw ValidationException::withMessages(['parent_agency_id' => 'Una agencia no puede ser su propia agencia padre.']);
         }
@@ -524,9 +566,11 @@ class AgencyOrganizationService
     public function createExecutive(array $data, ?string $connectionName = null): Executive
     {
         $connection = $this->connection($connectionName);
+
         return DB::connection($connection)->transaction(function () use ($data, $connection): Executive {
             $executive = Executive::on($connection)->create(collect($data)->only(['name', 'cedula', 'email'])->all());
             $this->assignExecutive($executive->id, (int) $data['agency_id'], $data['valid_from'] ?? null, (bool) ($data['cover_all_dates'] ?? false), $connection);
+
             return $executive;
         });
     }
@@ -534,12 +578,14 @@ class AgencyOrganizationService
     public function updateExecutive(int $executiveId, array $data, ?string $connectionName = null): Executive
     {
         $connection = $this->connection($connectionName);
+
         return DB::connection($connection)->transaction(function () use ($executiveId, $data, $connection): Executive {
             $executive = Executive::on($connection)->lockForUpdate()->findOrFail($executiveId);
             $executive->fill(collect($data)->only(['name', 'cedula', 'email'])->all())->save();
             if (array_key_exists('agency_id', $data)) {
                 $this->assignExecutive($executiveId, (int) $data['agency_id'], $data['valid_from'] ?? null, (bool) ($data['cover_all_dates'] ?? false), $connection);
             }
+
             return $executive->refresh();
         });
     }
@@ -547,8 +593,10 @@ class AgencyOrganizationService
     public function moveExecutive(int $executiveId, int $agencyId, string $validFrom, ?string $connectionName = null): AgencyExecutiveAssignment
     {
         $connection = $this->connection($connectionName);
+
         return DB::connection($connection)->transaction(function () use ($executiveId, $agencyId, $validFrom, $connection): AgencyExecutiveAssignment {
             Executive::on($connection)->lockForUpdate()->findOrFail($executiveId);
+
             return $this->assignExecutive($executiveId, $agencyId, $validFrom, false, $connection);
         });
     }
@@ -562,6 +610,7 @@ class AgencyOrganizationService
             if ($validFrom || $history->isNotEmpty()) {
                 throw ValidationException::withMessages(['cover_all_dates' => 'Solo la primera asignación puede cubrir todas las fechas.']);
             }
+
             return AgencyExecutiveAssignment::on($connection)->create(['executive_id' => $executiveId, 'agency_id' => $agencyId]);
         }
         if (! $validFrom) {
@@ -570,11 +619,14 @@ class AgencyOrganizationService
 
         $start = CarbonImmutable::parse($validFrom)->startOfDay();
         $active = $history->first(fn (AgencyExecutiveAssignment $item): bool => ($item->valid_from === null || $item->valid_from->lte($start)) && ($item->valid_to === null || $item->valid_to->gte($start)));
-        if ($active && (int) $active->agency_id === $agencyId) return $active;
+        if ($active && (int) $active->agency_id === $agencyId) {
+            return $active;
+        }
         if ($active) {
             if ($active->valid_from?->toDateString() === $start->toDateString()) {
                 $active->agency_id = $agencyId;
                 $active->save();
+
                 return $active;
             }
             $active->valid_to = $start->subDay()->toDateString();
@@ -586,11 +638,12 @@ class AgencyOrganizationService
             }
         }
         $next = $history->first(fn (AgencyExecutiveAssignment $item): bool => $item->valid_from && $item->valid_from->gt($start));
+
         return AgencyExecutiveAssignment::on($connection)->create([
             'executive_id' => $executiveId,
-            'agency_id' => $agencyId,
-            'valid_from' => $start->toDateString(),
-            'valid_to' => $next?->valid_from?->subDay()->toDateString(),
+            'agency_id'    => $agencyId,
+            'valid_from'   => $start->toDateString(),
+            'valid_to'     => $next?->valid_from?->subDay()->toDateString(),
         ]);
     }
 
@@ -602,6 +655,7 @@ class AgencyOrganizationService
     public function deleteAgency(int $agencyId, ?string $connectionName = null): bool
     {
         $connection = $this->connection($connectionName);
+
         return DB::connection($connection)->transaction(function () use ($agencyId, $connection): bool {
             $agency = Agency::on($connection)->whereNull('deleted_at')->lockForUpdate()->findOrFail($agencyId);
             $hasActiveChildren = Agency::on($connection)->whereNull('deleted_at')->where('parent_agency_id', $agencyId)->exists();
@@ -614,9 +668,11 @@ class AgencyOrganizationService
                 || (\Illuminate\Support\Facades\Schema::connection($connection)->hasTable('agency_visits') && DB::connection($connection)->table('agency_visits')->where('agency_id', $agencyId)->exists());
             if ($hasReferences) {
                 $agency->delete();
+
                 return true;
             }
             $agency->forceDelete();
+
             return false;
         });
     }

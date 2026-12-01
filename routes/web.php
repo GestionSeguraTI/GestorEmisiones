@@ -5,6 +5,7 @@ use App\Http\Controllers\Cotizador\CotizadoresController;
 use App\Http\Controllers\Cotizador\CredivehiculoController;
 use App\Http\Controllers\Cotizador\CredivehiculoHistoryController;
 use App\Http\Controllers\General\AgencyOrganizationController;
+use App\Http\Controllers\General\AgencyProductGoalController;
 use App\Http\Controllers\Promotoria\AgencyVisitController;
 use App\Http\Controllers\PublicLandingController;
 use Illuminate\Support\Facades\Route;
@@ -72,19 +73,30 @@ Route::middleware(['auth', 'permission:'.config('cotizador.permission', 'cotizad
         Route::get('/{quotation}/archivos/{file}', [CredivehiculoController::class, 'showAttachment'])->name('files.view');
     });
 
-Route::middleware(['auth', 'permission:admin.admin'])
+Route::middleware('auth')
     ->prefix('admin')
     ->name('admin.')
     ->group(function (): void {
-        Route::get('regional-agencies', [AgencyOrganizationController::class, 'index'])->name('regional-agencies.index');
-        Route::post('regional-agencies/agencies', [AgencyOrganizationController::class, 'storeAgency'])->name('regional-agencies.agencies.store');
-        Route::put('regional-agencies/agencies/{agency}', [AgencyOrganizationController::class, 'updateAgency'])->name('regional-agencies.agencies.update');
-        Route::delete('regional-agencies/agencies/{agency}', [AgencyOrganizationController::class, 'destroyAgency'])->name('regional-agencies.agencies.destroy');
-        Route::post('regional-agencies/executives', [AgencyOrganizationController::class, 'storeExecutive'])->name('regional-agencies.executives.store');
-        Route::put('regional-agencies/executives/{executive}', [AgencyOrganizationController::class, 'updateExecutive'])->name('regional-agencies.executives.update');
-        Route::post('regional-agencies/executives/{executive}/agency', [AgencyOrganizationController::class, 'moveExecutive'])->name('regional-agencies.executives.move-agency');
-        Route::get('regional-agencies/executives/{executive}/history', [AgencyOrganizationController::class, 'executiveHistory'])->name('regional-agencies.executives.history');
-        Route::delete('regional-agencies/assignments/{assignment}', [AgencyOrganizationController::class, 'destroyAssignment'])->name('regional-agencies.assignments.destroy');
+        Route::get('regional-agencies', [AgencyOrganizationController::class, 'index'])
+            ->middleware('permission:admin.admin|promotoria.agencies')
+            ->name('regional-agencies.index');
+
+        Route::middleware('permission:admin.admin')->group(function (): void {
+            Route::post('regional-agencies/agencies', [AgencyOrganizationController::class, 'storeAgency'])->name('regional-agencies.agencies.store');
+            Route::put('regional-agencies/agencies/{agency}', [AgencyOrganizationController::class, 'updateAgency'])->name('regional-agencies.agencies.update');
+            Route::delete('regional-agencies/agencies/{agency}', [AgencyOrganizationController::class, 'destroyAgency'])->name('regional-agencies.agencies.destroy');
+            Route::post('regional-agencies/executives', [AgencyOrganizationController::class, 'storeExecutive'])->name('regional-agencies.executives.store');
+            Route::put('regional-agencies/executives/{executive}', [AgencyOrganizationController::class, 'updateExecutive'])->name('regional-agencies.executives.update');
+            Route::post('regional-agencies/executives/{executive}/agency', [AgencyOrganizationController::class, 'moveExecutive'])->name('regional-agencies.executives.move-agency');
+            Route::get('regional-agencies/executives/{executive}/history', [AgencyOrganizationController::class, 'executiveHistory'])->name('regional-agencies.executives.history');
+            Route::delete('regional-agencies/assignments/{assignment}', [AgencyOrganizationController::class, 'destroyAssignment'])->name('regional-agencies.assignments.destroy');
+        });
+
+        Route::middleware('permission:admin.admin|promotoria.agencies')->prefix('regional-agencies')->name('regional-agencies.')->group(function (): void {
+            Route::post('agencies/{agency}/product-goals', [AgencyProductGoalController::class, 'store'])->name('product-goals.store');
+            Route::put('agencies/{agency}/product-goals/{version}', [AgencyProductGoalController::class, 'update'])->name('product-goals.update');
+            Route::delete('agencies/{agency}/product-goals/{version}', [AgencyProductGoalController::class, 'destroy'])->name('product-goals.destroy');
+        });
     });
 
 Route::middleware('auth')

@@ -13,6 +13,8 @@ import AfsButton from '@/Components/Ui/AfsButton.vue';
 import AfsDialog from '@/Components/Ui/AfsDialog.vue';
 import SectionCard from '@/Components/Ui/SectionCard.vue';
 import StatusBadge from '@/Components/Ui/StatusBadge.vue';
+import AgencyTreeSelector from '@/Pages/General/Agencies/AgencyTreeSelector.vue';
+import AgencyProductGoalsPanel from '@/Pages/General/Agencies/AgencyProductGoalsPanel.vue';
 import AfsAuthenticatedLayout from '@/Layouts/AfsAuthenticatedLayout.vue';
 
 const props = defineProps({
@@ -20,6 +22,8 @@ const props = defineProps({
   asOf: { type: String, required: true },
   today: { type: String, required: true },
   activeTab: { type: String, default: 'agencies' },
+  canManageOrganization: { type: Boolean, default: false },
+  canManageGoals: { type: Boolean, default: false },
   filters: { type: Object, required: true },
   agencies: { type: Object, required: true },
   agencyTree: { type: Array, default: () => [] },
@@ -27,6 +31,8 @@ const props = defineProps({
   executives: { type: Object, required: true },
   selectedAgencyId: { type: [Number, String], default: null },
   assignedExecutives: { type: Object, required: true },
+  goalProducts: { type: Array, default: () => [] },
+  goalVersions: { type: Array, default: () => [] },
 });
 
 const page = usePage();
@@ -463,15 +469,21 @@ const toggleAllBranches = () => {
 };
 
 // ---- Tabs Metadata ----
-const tabItems = computed(() => [
-  { key: 'agencies', label: 'Agencias regionales', badge: props.agencyOptions.length },
-  { key: 'executives', label: 'Nómina de ejecutivos', badge: props.executives.total },
-  { key: 'hierarchy', label: 'Jerarquía y asignación', badge: props.assignedExecutives.total },
-]);
+const tabItems = computed(() => {
+  if (!props.canManageOrganization) {
+    return [{ key: 'goals', label: 'Metas mensuales por producto' }];
+  }
+
+  return [
+    { key: 'agencies', label: 'Agencias regionales', badge: props.agencyOptions.length },
+    { key: 'executives', label: 'Nómina de ejecutivos', badge: props.executives.total },
+    { key: 'hierarchy', label: 'Jerarquía y asignación', badge: props.assignedExecutives.total },
+    { key: 'goals', label: 'Metas mensuales', badge: props.goalVersions.length },
+  ];
+});
 
 // ---- Tab 3: Hierarchy & Drag-Drop + Keyboard Move ----
 const draggingExecutive = ref(null);
-const dragOverAgencyId = ref(null);
 
 const selectedHierarchyAgency = computed(
   () =>
@@ -479,14 +491,14 @@ const selectedHierarchyAgency = computed(
     null
 );
 
-const selectHierarchyAgency = (agencyId) => {
+const selectAgencyForCurrentTab = (agencyId) => {
   submitQuery(
     {
-      tab: 'hierarchy',
+      tab: currentTab.value,
       selected_agency_id: agencyId,
       hierarchy_page: 1,
     },
-    { only: ['assignedExecutives', 'selectedAgencyId', 'asOf', 'filters'] }
+    { only: ['assignedExecutives', 'goalVersions', 'selectedAgencyId', 'asOf', 'filters'] }
   );
 };
 
@@ -508,7 +520,6 @@ const submitExecutiveMove = (executiveId, targetAgencyId, validFrom, onSuccess =
 };
 
 const handleTreeDrop = (agencyId) => {
-  dragOverAgencyId.value = null;
   if (!draggingExecutive.value) return;
   const exec = draggingExecutive.value;
   draggingExecutive.value = null;
@@ -848,13 +859,16 @@ const openPrimaryAction = () => {
             </div>
             <div class="min-w-0">
               <h1 class="text-xl font-extrabold tracking-tight text-white sm:text-2xl">
-                Agencias y Ejecutivos
+                {{ canManageOrganization ? 'Agencias y Ejecutivos' : 'Metas mensuales por Agencia' }}
               </h1>
-              <p class="mt-1 text-sm text-sky-100">
+              <p v-if="canManageOrganization" class="mt-1 text-sm text-sky-100">
                 Organización jerárquica de regionales, agencias y nómina comercial de
                 {{ sourceLabel }}.
               </p>
-              <div class="mt-3 flex flex-wrap items-center gap-2">
+              <p v-else class="mt-1 text-sm text-sky-100">
+                Define los productos y las ventas mensuales esperadas por agencia.
+              </p>
+              <div v-if="canManageOrganization" class="mt-3 flex flex-wrap items-center gap-2">
                 <StatusBadge tone="hero" class="tabular-nums"
                   >Vigencia {{ effectiveDate }}</StatusBadge
                 >
@@ -868,7 +882,7 @@ const openPrimaryAction = () => {
             </div>
           </div>
 
-          <div class="flex shrink-0 flex-wrap items-end gap-3">
+          <div v-if="canManageOrganization && ['agencies', 'executives'].includes(currentTab)" class="flex shrink-0 flex-wrap items-end gap-3">
             <div>
               <label for="as-of-date" class="block text-xs font-semibold text-sky-100">
                 Fecha de vigencia
@@ -913,16 +927,18 @@ const openPrimaryAction = () => {
 
       <!-- Accessible StepTabs -->
       <StepTabs
+        v-if="canManageGoals"
         :model-value="currentTab"
         :tabs="tabItems"
         :show-step-index="false"
         :panel-id="`panel-${currentTab}`"
-        aria-label="Secciones de agencias y ejecutivos"
+        aria-label="Secciones de agencias, ejecutivos y metas"
         @update:model-value="handleTabSwitch"
       />
 
       <!-- PANEL 1: AGENCIAS REGIONALES -->
       <div
+        v-if="canManageOrganization"
         v-show="currentTab === 'agencies'"
         id="panel-agencies"
         role="tabpanel"
@@ -1263,6 +1279,7 @@ const openPrimaryAction = () => {
 
       <!-- PANEL 2: NÓMINA DE EJECUTIVOS -->
       <div
+        v-if="canManageOrganization"
         v-show="currentTab === 'executives'"
         id="panel-executives"
         role="tabpanel"
@@ -1506,98 +1523,24 @@ const openPrimaryAction = () => {
 
       <!-- PANEL 3: JERARQUÍA Y ASIGNACIÓN (Árbol alfabético + Traslado accesible) -->
       <div
+        v-if="canManageOrganization"
         v-show="currentTab === 'hierarchy'"
         id="panel-hierarchy"
         role="tabpanel"
         aria-labelledby="tab-hierarchy"
         class="grid gap-5 xl:grid-cols-[minmax(0,1.15fr)_minmax(340px,0.85fr)]"
       >
-        <SectionCard
+        <AgencyTreeSelector
+          :agencies="hierarchicalTreeRows"
+          :model-value="selectedAgencyId"
           title="Árbol de agencias"
-          subtitle="Haz clic para filtrar ejecutivos o arrastra un ejecutivo sobre cualquier agencia destino."
-          body-class="p-0"
-        >
-          <template #icon>
-            <svg
-              class="h-4 w-4"
-              viewBox="0 0 24 24"
-              fill="none"
-              stroke="currentColor"
-              stroke-width="2"
-              aria-hidden="true"
-            >
-              <path
-                stroke-linecap="round"
-                stroke-linejoin="round"
-                d="M6 3v12M18 9a3 3 0 1 0 0-6 3 3 0 0 0 0 6ZM6 21a3 3 0 1 0 0-6 3 3 0 0 0 0 6ZM18 9a9 9 0 0 1-9 9"
-              />
-            </svg>
-          </template>
-          <template #actions>
-            <AfsButton
-              variant="secondary"
-              size="sm"
-              @click="openAgencyModal(null, selectedAgencyId)"
-            >
-              Nueva agencia
-            </AfsButton>
-          </template>
-
-          <div class="max-h-[580px] divide-y divide-slate-100 overflow-y-auto">
-            <button
-              v-for="node in hierarchicalTreeRows"
-              :key="`tree-${node.id}`"
-              type="button"
-              :style="{ paddingLeft: `${18 + node.depth * 22}px` }"
-              :class="[
-                'flex w-full items-center justify-between gap-2 py-3 pr-4 text-left transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-sky-700',
-                dragOverAgencyId === node.id
-                  ? 'bg-sky-100 font-bold text-marine ring-2 ring-inset ring-sky-600'
-                  : Number(selectedAgencyId) === Number(node.id)
-                    ? 'bg-sky-50 font-bold text-marine ring-1 ring-inset ring-sky-300'
-                    : 'text-slate-800 hover:bg-slate-50',
-              ]"
-              @click="
-                selectHierarchyAgency(Number(selectedAgencyId) === Number(node.id) ? null : node.id)
-              "
-              @dragover.prevent="dragOverAgencyId = node.id"
-              @dragleave="if (dragOverAgencyId === node.id) dragOverAgencyId = null;"
-              @drop.prevent="handleTreeDrop(node.id)"
-            >
-              <span class="flex min-w-0 items-center gap-2">
-                <svg
-                  class="h-3.5 w-3.5 shrink-0 text-sky-700"
-                  viewBox="0 0 24 24"
-                  fill="none"
-                  stroke="currentColor"
-                  stroke-width="2"
-                  aria-hidden="true"
-                >
-                  <path
-                    v-if="node.depth > 0"
-                    stroke-linecap="round"
-                    stroke-linejoin="round"
-                    d="M7 7v8h10m-3-3 3 3-3 3"
-                  />
-                  <path v-else stroke-linecap="round" stroke-linejoin="round" d="m9 6 6 6-6 6" />
-                </svg>
-                <span class="truncate text-sm">{{ node.name }}</span>
-              </span>
-
-              <StatusBadge
-                :tone="Number(selectedAgencyId) === Number(node.id) ? 'hero' : 'info'"
-                :class="
-                  Number(selectedAgencyId) === Number(node.id)
-                    ? '!bg-marine !text-white !ring-0'
-                    : ''
-                "
-                class="tabular-nums"
-              >
-                {{ node.executives_count }}
-              </StatusBadge>
-            </button>
-          </div>
-        </SectionCard>
+          subtitle="Selecciona una agencia o grupo para filtrar ejecutivos de toda su rama."
+          search-id="agency-tree-hierarchy-search"
+          show-executive-counts
+          drop-enabled
+          @update:model-value="selectAgencyForCurrentTab"
+          @drop-agency="handleTreeDrop"
+        />
 
         <SectionCard
           title="Ejecutivos vigentes"
@@ -1625,17 +1568,6 @@ const openPrimaryAction = () => {
               <circle cx="9" cy="7" r="4" />
             </svg>
           </template>
-          <template #actions>
-            <AfsButton
-              v-if="selectedAgencyId"
-              variant="secondary"
-              size="sm"
-              @click="selectHierarchyAgency(null)"
-            >
-              Ver todos
-            </AfsButton>
-          </template>
-
           <div class="border-b border-slate-200 bg-slate-50/60 px-4 py-3 sm:px-5">
             <label for="move-effective-date" class="block text-xs font-semibold text-slate-700">
               Fecha efectiva para traslados rápidos (arrastrar y soltar)
@@ -1661,10 +1593,7 @@ const openPrimaryAction = () => {
               draggable="true"
               class="flex items-center justify-between gap-3 px-4 py-3 hover:bg-slate-50 sm:px-5"
               @dragstart="draggingExecutive = exec"
-              @dragend="
-                draggingExecutive = null;
-                dragOverAgencyId = null;
-              "
+              @dragend="draggingExecutive = null"
             >
               <div class="min-w-0">
                 <p class="truncate text-sm font-semibold text-slate-900">{{ exec.name }}</p>
@@ -1688,6 +1617,18 @@ const openPrimaryAction = () => {
             />
           </div>
         </SectionCard>
+      </div>
+
+      <!-- PANEL 4: METAS MENSUALES POR PRODUCTO -->
+      <div v-if="canManageGoals" v-show="currentTab === 'goals'" id="panel-goals" role="tabpanel" aria-labelledby="tab-goals">
+        <AgencyProductGoalsPanel
+          :agency-rows="hierarchicalTreeRows"
+          :selected-agency-id="selectedAgencyId"
+          :products="goalProducts"
+          :versions="goalVersions"
+          :today="today"
+          @select-agency="selectAgencyForCurrentTab"
+        />
       </div>
     </div>
 

@@ -20,6 +20,12 @@ const roles = computed(() => page.props.auth?.roles ?? []);
 const canUseCotizador = computed(
   () => permissions.value.includes('cotizador.view') || roles.value.includes('SuperAdmin')
 );
+const canPromotoriaAgencies = computed(
+  () =>
+    roles.value.includes('SuperAdmin') ||
+    permissions.value.includes('admin.admin') ||
+    permissions.value.includes('promotoria.agencies')
+);
 
 const menuOpen = ref(false);
 const burgerBtnRef = ref(null);
@@ -98,7 +104,7 @@ const navItems = computed(() => {
     }
   }
 
-  if (permissions.value.includes('admin.admin')) {
+  if (canPromotoriaAgencies.value) {
     items.push({
       key: 'agencias',
       label: 'Agencias y ejecutivos',
