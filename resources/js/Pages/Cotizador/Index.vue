@@ -12,6 +12,10 @@ defineProps({
     type: Array,
     default: () => [],
   },
+  emptyMessage: {
+    type: String,
+    default: 'No hay cotizadores disponibles para este período.',
+  },
 });
 </script>
 
@@ -27,7 +31,11 @@ defineProps({
         <p class="mt-1 text-sm text-slate-600">Selecciona una opción para continuar.</p>
       </div>
 
-      <div class="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
+      <div v-if="!cotizadores.length" role="status" class="rounded-xl border border-dashed border-slate-300 bg-white px-6 py-10 text-center text-sm text-slate-600">
+        {{ emptyMessage }}
+      </div>
+
+      <div v-else class="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
         <component
           :is="cotizador.configured ? Link : 'article'"
           v-for="cotizador in cotizadores"

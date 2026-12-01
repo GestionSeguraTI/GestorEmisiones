@@ -20,6 +20,12 @@ const roles = computed(() => page.props.auth?.roles ?? []);
 const canUseCotizador = computed(
   () => permissions.value.includes('cotizador.view') || roles.value.includes('SuperAdmin')
 );
+const canPromotoriaAgencies = computed(
+  () =>
+    roles.value.includes('SuperAdmin') ||
+    permissions.value.includes('admin.admin') ||
+    permissions.value.includes('promotoria.agencies')
+);
 
 const menuOpen = ref(false);
 const burgerBtnRef = ref(null);
@@ -65,7 +71,40 @@ const navItems = computed(() => {
     );
   }
 
-  if (permissions.value.includes('admin.admin')) {
+  const isSuperAdmin = roles.value.includes('SuperAdmin');
+  const canCalendar = isSuperAdmin || permissions.value.includes('promotoria.calendar.view');
+  const canUpload = isSuperAdmin || permissions.value.includes('promotoria.carga');
+
+  if (canCalendar || canUpload) {
+    let addedPromotoriaDivider = false;
+
+    if (canCalendar) {
+      items.push({
+        key: 'visitas-agencias',
+        label: 'Visitas a agencias',
+        href: route('promotoria.agency-visits.index'),
+        active:
+          route().current('promotoria.agency-visits.index') ||
+          route().current('promotoria.agency-visits.export'),
+        icon: 'calendar',
+        dividerBefore: true,
+      });
+      addedPromotoriaDivider = true;
+    }
+
+    if (canUpload) {
+      items.push({
+        key: 'carga-visitas',
+        label: 'Carga masiva visitas',
+        href: route('promotoria.agency-visits.import.index'),
+        active: route().current('promotoria.agency-visits.import.*'),
+        icon: 'upload',
+        dividerBefore: !addedPromotoriaDivider,
+      });
+    }
+  }
+
+  if (canPromotoriaAgencies.value) {
     items.push({
       key: 'agencias',
       label: 'Agencias y ejecutivos',
