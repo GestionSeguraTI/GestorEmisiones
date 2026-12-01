@@ -446,7 +446,7 @@ class UserController extends Controller
 
         $scheduledAt = $now->copy()->setTimeFromTimeString(substr((string) $visit->start_time, 0, 8));
 
-        return $now->diffInSeconds($scheduledAt, false);
+        return (int) $now->diffInSeconds($scheduledAt, false);
     }
 
     private function pendingAgencyVisitCheckout(User $user, ?int $agencyVisitId = null): ?array

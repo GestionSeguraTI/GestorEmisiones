@@ -74,7 +74,7 @@ class RefundController extends Controller
             throw new \InvalidArgumentException('La fecha no pertenece al rango de la cuota encontrada.');
         }
 
-        $days = $requestDate->diffInDays($rangeEnd); // + 1;
+        $days = (int) $requestDate->diffInDays($rangeEnd); // + 1; (Carbon 3 devuelve float)
         $dailyRate = ((float) $activeDetail->tasa_seguro) / 36;
         $dailyValueBase = $useCreditCapital
             ? (float) $credit->capital

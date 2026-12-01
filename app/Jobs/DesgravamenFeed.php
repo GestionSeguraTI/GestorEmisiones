@@ -450,8 +450,8 @@ class DesgravamenFeed implements ShouldQueue
         }
 
         try {
-            return Carbon::parse($this->normalizeDateKeyValue($end))
-                ->diffInDays(Carbon::parse($this->normalizeDateKeyValue($start)));
+            return (int) abs(Carbon::parse($this->normalizeDateKeyValue($end))
+                ->diffInDays(Carbon::parse($this->normalizeDateKeyValue($start))));
         } catch (\Throwable) {
             return null;
         }
